@@ -215,8 +215,7 @@
                 map.fitBounds(searchCircle.getBounds());
             } else {
                 var combinedBounds = searchCircle.getBounds().extend(L.latLng(destLat, destLng));
-                var activeRouteLat = destLat;
-                var activeRouteLng = destLng;
+                
                 var activeRouteLine = null;
 
                 function inviaSelezioneAFlutter(tipo, sLat, sLng) {
