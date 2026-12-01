@@ -96,7 +96,7 @@
         .price-bubble-conv::before {
             border-top-color: #FF9100 !important;
         }
-
+.price-bubble-conv::before
         iframe[src*="netlify"],
         div[id*="netlify"] {
             display: none !important;
@@ -130,6 +130,19 @@
             var convLat = parseFloat(params.get('convLat')) || 0;
             var convLng = parseFloat(params.get('convLng')) || 0;
             var convPrice = params.get('convPrice') || '';
+            var redLat = parseFloat(params.get('redLat'));
+            var redLng = parseFloat(params.get('redLng'));
+            var redPrice = params.get('redPrice');
+            var hasRed = !isNaN(redLat) && !isNaN(redLng) && redLat !== 0 && redLng !== 0;
+
+            var redIcon = L.divIcon({
+    className: '',
+    html: '<div class="red-pin"></div>',
+    iconSize: L.point(30, 30),
+    iconAnchor: L.point(15, 30),
+    popupAnchor: L.point(0, -28)
+});
+
             var hasConv = (convLat !== 0 || convLng !== 0) &&
                 !(Math.abs(convLat - destLat) < 0.00005 && Math.abs(convLng - destLng) < 0.00005);
             var routeColor = params.get('color') || '#1E88E5';
@@ -191,145 +204,205 @@
             }).setRadius(raggioMetri).addTo(map);
 
             if (stationsParam.length > 0) {
-                var items = stationsParam.split('|');
-                items.forEach(function(item) {
-                    var parts = item.split(',');
-                    if (parts.length >= 2) {
-                        var sLat = parseFloat(parts.at(0));
-                        var sLng = parseFloat(parts.at(1));
+    var items = stationsParam.split('|');
+    items.forEach(function(item) {
+        var parts = item.split(',');
+        if (parts.length >= 2) {
+            var sLat = parseFloat(parts[0]);
+            var sLng = parseFloat(parts[1]);
+            var sPrice = parts.length >= 3 ? parts[2].trim() : '';
 
-                        var isSameAsDest = hasDest &&
-                            Math.abs(sLat - destLat) < 0.00005 &&
-                            Math.abs(sLng - destLng) < 0.00005;
+            var isSameAsDest = hasDest &&
+                Math.abs(sLat - destLat) < 0.00005 &&
+                Math.abs(sLng - destLng) < 0.00005;
 
-                        if (!isNaN(sLat) && !isNaN(sLng) && !isSameAsDest) {
-                            L.marker(L.latLng(sLat, sLng), {
-                                icon: stationIcon,
-                                interactive: false
-                            }).addTo(map);
-                        }
-                    }
-                });
-            }
-            if (!hasDest) {
-                map.fitBounds(searchCircle.getBounds());
-            } else {
-                var combinedBounds = searchCircle.getBounds().extend(L.latLng(destLat, destLng));
-                
-                var activeRouteLine = null;
+            var isSameAsConv = hasConv &&
+                Math.abs(sLat - convLat) < 0.00005 &&
+                Math.abs(sLng - convLng) < 0.00005;
 
-                function inviaSelezioneAFlutter(tipo, sLat, sLng) {
-                    var payload = JSON.stringify({ tipo: tipo, lat: sLat, lng: sLng });
-                    if (window.FlutterChannel && window.FlutterChannel.postMessage) {
-                        window.FlutterChannel.postMessage(payload);
-                    }
-                    if (window.parent && window.parent !== window) {
-                        window.parent.postMessage(payload, '*');
-                    }
-                }
+            if (!isNaN(sLat) && !isNaN(sLng) && !isSameAsDest && !isSameAsConv) {
+                var pillHtml = sPrice.length > 0
+                    ? '<div class="station-pill">' + sPrice + ' €</div>'
+                    : '<div class="station-pill-dot"></div>';
 
-                function decodePolyline6(str) {
-                    var index = 0, lat = 0, lng = 0, coordinates = new Array(), shift = 0, result = 0, byte = null, latitude_change, longitude_change, factor = 1e6;
-                    while (index < str.length) {
-                        byte = null; shift = 0; result = 0;
-                        do { byte = str.charCodeAt(index++) - 63; result |= (byte & 0x1f) << shift; shift += 5; } while (byte >= 0x20);
-                        latitude_change = ((result & 1) ? ~(result >> 1) : (result >> 1));
-                        shift = result = 0;
-                        do { byte = str.charCodeAt(index++) - 63; result |= (byte & 0x1f) << shift; shift += 5; } while (byte >= 0x20);
-                        longitude_change = ((result & 1) ? ~(result >> 1) : (result >> 1));
-                        lat += latitude_change;
-                        lng += longitude_change;
-                        coordinates.push(L.latLng(lat / factor, lng / factor));
-                    }
-                    return coordinates;
-                }
-
-                function calcolaPercorso(targetLat, targetLng) {
-                    if (!showRoute) return;
-                    if (activeRouteLine) {
-                        map.removeLayer(activeRouteLine);
-                        activeRouteLine = null;
-                    }
-                   var currentParams = new URLSearchParams(window.location.search);
-var valhallaPayload = {
-  locations: [
-    { lat: parseFloat(currentParams.get('lat')), lon: parseFloat(currentParams.get('lng')) },
-    { lat: parseFloat(targetLat), lon: parseFloat(targetLng) }
-  ],
-  costing: "auto",
-  directions_options: { units: "kilometers" }
-};
-
-var valhallaUrl = "https://valhalla1.openstreetmap.de/route?json=" + encodeURIComponent(JSON.stringify(valhallaPayload));
-
-                    fetch(valhallaUrl)
-                        .then(function(res) { return res.json(); })
-                        .then(function(data) {
-                            if (data.trip && data.trip.legs && data.trip.legs.length > 0) {
-                                var leg = data.trip.legs.at(0);
-                                var routeCoords = decodePolyline6(leg.shape);
-                                activeRouteLine = L.polyline(routeCoords, {
-                                    color: routeColor,
-                                    weight: 6,
-                                    opacity: 0.85
-                                }).addTo(map);
-
-                                var km = data.trip.summary.length.toFixed(1).replace('.', ',');
-                                var min = Math.max(1, Math.round(data.trip.summary.time / 60));
-                                var banner = document.getElementById('route-banner');
-                                banner.innerHTML = '🚗 ' + km + ' km &nbsp;•&nbsp; ' + min + ' min';
-                                banner.style.display = 'block';
-
-                                map.fitBounds(activeRouteLine.getBounds());
-                            }
-                        })
-                        .catch(function(err) {
-                            console.error('Errore Valhalla:', err);
-                        });
-                }
-
-                var destMarker = L.marker(L.latLng(destLat, destLng), { icon: destIcon }).addTo(map);
-                if (destPrice) {
-                    destMarker.bindTooltip(destPrice, {
-                        permanent: true,
-                        direction: 'top',
-                        offset: L.point(0, -30),
-                        className: 'price-bubble-eco'
-                    }).openTooltip();
-                } else {
-                    destMarker.bindPopup('<b>' + destName + '</b>').openPopup();
-                }
-
-                destMarker.on('click', function() {
-                    destMarker.setZIndexOffset(1000);
-                    if (typeof convMarker !== 'undefined') convMarker.setZIndexOffset(500);
-                    inviaSelezioneAFlutter('economica', destLat, destLng);
-                    calcolaPercorso(destLat, destLng);
+                var pillIcon = L.divIcon({
+                    className: '',
+                    html: pillHtml,
+                    iconSize: sPrice.length > 0 ? L.point(54, 22) : L.point(14, 14),
+                    iconAnchor: sPrice.length > 0 ? L.point(27, 11) : L.point(7, 7)
                 });
 
-                if (hasConv) {
-                    var convMarker = L.marker(L.latLng(convLat, convLng), { icon: convIcon, zIndexOffset: 900 }).addTo(map);
-                    if (convPrice) {
-                        convMarker.bindTooltip(convPrice, {
-                            permanent: true,
-                            direction: 'top',
-                            offset: L.point(0, -30),
-                            className: 'price-bubble-conv'
-                        }).openTooltip();
-                    }
-                    combinedBounds.extend(L.latLng(convLat, convLng));
+                var pillMarker = L.marker(L.latLng(sLat, sLng), {
+                    icon: pillIcon,
+                    zIndexOffset: 100
+                }).addTo(map);
 
-                    convMarker.on('click', function() {
-                        convMarker.setZIndexOffset(1000);
-                        destMarker.setZIndexOffset(500);
-                        inviaSelezioneAFlutter('conveniente', convLat, convLng);
-                        calcolaPercorso(convLat, convLng);
-                    });
-                }
-
-                map.fitBounds(combinedBounds);
-                calcolaPercorso(activeRouteLat, activeRouteLng);
+                pillMarker.on('click', function() {
+                    inviaSelezioneAFlutter('altra', sLat, sLng);
+                    calcolaPercorso(sLat, sLng);
+                });
             }
+        }
+    });
+}
+
+if (!hasDest) {
+    map.fitBounds(searchCircle.getBounds());
+} else {
+    var combinedBounds = searchCircle.getBounds().extend(L.latLng(destLat, destLng));
+    var activeRouteLine = null;
+
+    function inviaSelezioneAFlutter(tipo, sLat, sLng) {
+        var payload = JSON.stringify({ tipo: tipo, lat: sLat, lng: sLng });
+        if (window.FlutterChannel && window.FlutterChannel.postMessage) {
+            window.FlutterChannel.postMessage(payload);
+        }
+        if (window.parent && window.parent !== window) {
+            window.parent.postMessage(payload, '*');
+        }
+    }
+
+    function decodePolyline6(str) {
+        var index = 0, lat = 0, lng = 0, coordinates = new Array(), shift = 0, result = 0, byte = null, latitude_change, longitude_change, factor = 1e6;
+        while (index < str.length) {
+            byte = null; shift = 0; result = 0;
+            do { byte = str.charCodeAt(index++) - 63; result |= (byte & 0x1f) << shift; shift += 5; } while (byte >= 0x20);
+            latitude_change = ((result & 1) ? ~(result >> 1) : (result >> 1));
+            shift = result = 0;
+            do { byte = str.charCodeAt(index++) - 63; result |= (byte & 0x1f) << shift; shift += 5; } while (byte >= 0x20);
+            longitude_change = ((result & 1) ? ~(result >> 1) : (result >> 1));
+            lat += latitude_change;
+            lng += longitude_change;
+            coordinates.push(L.latLng(lat / factor, lng / factor));
+        }
+        return coordinates;
+    }
+
+    function calcolaPercorso(targetLat, targetLng) {
+        if (!showRoute) return;
+        if (activeRouteLine) {
+            map.removeLayer(activeRouteLine);
+            activeRouteLine = null;
+        }
+        var currentParams = new URLSearchParams(window.location.search);
+        var valhallaPayload = {
+            locations: [
+                { lat: parseFloat(currentParams.get('lat')), lon: parseFloat(currentParams.get('lng')) },
+                { lat: parseFloat(targetLat), lon: parseFloat(targetLng) }
+            ],
+            costing: "auto",
+            directions_options: { units: "kilometers" }
+        };
+
+        var valhallaUrl = "https://openstreetmap.de" + encodeURIComponent(JSON.stringify(valhallaPayload));
+
+        fetch(valhallaUrl)
+            .then(function(res) { return res.json(); })
+            .then(function(data) {
+                if (data.trip && data.trip.legs && data.trip.legs.length > 0) {
+                    var leg = data.trip.legs[0];
+                    var routeCoords = decodePolyline6(leg.shape);
+                    activeRouteLine = L.polyline(routeCoords, {
+                        color: routeColor,
+                        weight: 6,
+                        opacity: 0.85
+                    }).addTo(map);
+
+                    var km = data.trip.summary.length.toFixed(1).replace('.', ',');
+                    var min = Math.max(1, Math.round(data.trip.summary.time / 60));
+                    var banner = document.getElementById('route-banner');
+                    banner.innerHTML = '🚗 ' + km + ' km &nbsp;•&nbsp; ' + min + ' min';
+                    banner.style.display = 'block';
+
+                    map.fitBounds(activeRouteLine.getBounds());
+                }
+            })
+            .catch(function(err) {
+                console.error('Errore Valhalla:', err);
+            });
+    }
+
+    // 1. Pin Verde grande (#00C853) - Più economico dentro R
+    var destMarker = L.marker(L.latLng(destLat, destLng), {
+        icon: destIcon,
+        zIndexOffset: 1000
+    }).addTo(map);
+
+    if (destPrice) {
+        destMarker.bindTooltip(destPrice, {
+            permanent: true,
+            direction: 'top',
+            offset: L.point(0, -30),
+            className: 'price-bubble-eco'
+        }).openTooltip();
+    } else {
+        destMarker.bindPopup('<b>' + destName + '</b>').openPopup();
+    }
+
+    destMarker.on('click', function() {
+        destMarker.setZIndexOffset(1200);
+        if (typeof convMarker !== 'undefined') convMarker.setZIndexOffset(900);
+        if (typeof redMarker !== 'undefined') redMarker.setZIndexOffset(950);
+        inviaSelezioneAFlutter('economica', destLat, destLng);
+        calcolaPercorso(destLat, destLng);
+    });
+
+    // 2. Pin Arancione grande (#FF9100) - Più conveniente dentro R
+    if (hasConv) {
+        var convMarker = L.marker(L.latLng(convLat, convLng), {
+            icon: convIcon,
+            zIndexOffset: 900
+        }).addTo(map);
+
+        if (convPrice) {
+            convMarker.bindTooltip(convPrice, {
+                permanent: true,
+                direction: 'top',
+                offset: L.point(0, -30),
+                className: 'price-bubble-conv'
+            }).openTooltip();
+        }
+        combinedBounds.extend(L.latLng(convLat, convLng));
+
+        convMarker.on('click', function() {
+            convMarker.setZIndexOffset(1200);
+            destMarker.setZIndexOffset(1000);
+            if (typeof redMarker !== 'undefined') redMarker.setZIndexOffset(950);
+            inviaSelezioneAFlutter('conveniente', convLat, convLng);
+            calcolaPercorso(convLat, convLng);
+        });
+    }
+
+    // 3. Pin Rosso grande (#D50000) - Occasione entro +200m dal bordo (< Pin Verde)
+    if (hasRed) {
+        var redMarker = L.marker(L.latLng(redLat, redLng), {
+            icon: redIcon,
+            zIndexOffset: 1100
+        }).addTo(map);
+
+        if (redPrice) {
+            redMarker.bindTooltip(redPrice, {
+                permanent: true,
+                direction: 'top',
+                offset: L.point(0, -30),
+                className: 'price-bubble-red'
+            }).openTooltip();
+        }
+        combinedBounds.extend(L.latLng(redLat, redLng));
+
+        redMarker.on('click', function() {
+            redMarker.setZIndexOffset(1200);
+            destMarker.setZIndexOffset(1000);
+            if (typeof convMarker !== 'undefined') convMarker.setZIndexOffset(900);
+            inviaSelezioneAFlutter('bordo', redLat, redLng);
+            calcolaPercorso(redLat, redLng);
+        });
+    }
+
+    map.fitBounds(combinedBounds);
+    calcolaPercorso(activeRouteLat, activeRouteLng);
+}
+
         };
     </script>
 </body>
