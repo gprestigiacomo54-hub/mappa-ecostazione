@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <title>Mappa EcoStazione</title>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
-    <style>
+   <style>
         html, body, #map {
             height: 100vh;
             width: 100vw;
@@ -39,32 +39,28 @@
             border-radius: 50%;
             box-shadow: 0 0 8px rgba(0,0,0,0.4);
         }
-        .station-pin {
-            width: 14px;
-            height: 14px;
-            background-color: #A5D6A7;
-            border: 2px solid #2E7D32;
-            border-radius: 50%;
-            box-shadow: 0 1px 4px rgba(0,0,0,0.4);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            box-sizing: border-box;
-        }
-
         .dest-pin {
-            width: 24px;
-            height: 24px;
+            width: 26px;
+            height: 26px;
             background-color: #00C853;
             border: 3px solid #FFFFFF;
             border-radius: 50% 50% 50% 0;
             transform: rotate(-45deg);
             box-shadow: 0 2px 6px rgba(0,0,0,0.45);
         }
-                .conv-pin {
-            width: 24px;
-            height: 24px;
+        .conv-pin {
+            width: 26px;
+            height: 26px;
             background-color: #FF9100;
+            border: 3px solid #FFFFFF;
+            border-radius: 50% 50% 50% 0;
+            transform: rotate(-45deg);
+            box-shadow: 0 2px 6px rgba(0,0,0,0.45);
+        }
+        .red-pin {
+            width: 26px;
+            height: 26px;
+            background-color: #D50000;
             border: 3px solid #FFFFFF;
             border-radius: 50% 50% 50% 0;
             transform: rotate(-45deg);
@@ -96,18 +92,47 @@
         .price-bubble-conv::before {
             border-top-color: #FF9100 !important;
         }
-.price-bubble-conv::before
-        iframe[src*="netlify"],
-        div[id*="netlify"] {
-            display: none !important;
-            visibility: hidden !important;
-            opacity: 0 !important;
-            pointer-events: none !important;
+        .price-bubble-red {
+            background: #D50000 !important;
+            color: #FFFFFF !important;
+            border: 2px solid #FFFFFF !important;
+            border-radius: 12px !important;
+            padding: 3px 8px !important;
+            font-weight: 800 !important;
+            font-size: 13px !important;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.35) !important;
+        }
+        .price-bubble-red::before {
+            border-top-color: #D50000 !important;
+        }
+        .station-pill {
+            display: inline-block;
+            transform: translate(-50%, -50%);
+            background-color: #FFFFFF;
+            color: #1A1A1A;
+            border: 1.5px solid #37474F;
+            border-radius: 10px;
+            padding: 2px 6px;
+            font-size: 11px;
+            font-weight: 700;
+            line-height: 1.1;
+            white-space: nowrap;
+            box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+            cursor: pointer;
+        }
+        .station-pill-dot {
+            width: 12px;
+            height: 12px;
+            background-color: #FFFFFF;
+            border: 2.5px solid #546E7A;
+            border-radius: 50%;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
         }
         .leaflet-control-attribution {
             display: none !important;
         }
     </style>
+
 </head>
 <body>
     <div id="route-banner"></div>
@@ -203,7 +228,7 @@
                 weight: hasDest ? 2.0 : 3.0
             }).setRadius(raggioMetri).addTo(map);
 
-            if (stationsParam.length > 0) {
+   if (stationsParam.length > 0) {
     var items = stationsParam.split('|');
     items.forEach(function(item) {
         var parts = item.split(',');
