@@ -235,7 +235,8 @@
         if (parts.length >= 2) {
             var sLat = parseFloat(parts[0]);
             var sLng = parseFloat(parts[1]);
-            var sPrice = parts.length >= 3 ? parts[2].trim() : '';
+            var sPrice = parts.length >= 4 ? (parts[2].trim() + ',' + parts[3].trim()) : (parts.length === 3 ? parts[2].trim() : '');
+ 
 
             var isSameAsDest = hasDest &&
                 Math.abs(sLat - destLat) < 0.00005 &&
