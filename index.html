@@ -374,29 +374,123 @@ if (!hasDest) {
     });
 
     // 2. Pin Arancione grande (#FF9100) - Più conveniente dentro R
+        // 2. Pin Arancione grande (#FF9100) - Verifica percorso reale su strada + Popup
+    var convMarker;
     if (hasConv) {
-        var convMarker = L.marker(L.latLng(convLat, convLng), {
-            icon: convIcon,
-            zIndexOffset: 900
-        }).addTo(map);
+        (async function verificaEDisegnaPinArancione() {
+            var currentParams = new URLSearchParams(window.location.search);
+            var cLat = parseFloat(currentParams.get('lat'));
+            var cLng = parseFloat(currentParams.get('lng'));
+            var profilo = (currentParams.get('profilo') || 'Standard').toLowerCase();
+            var isEv = (currentParams.get('type') === 'ev');
 
-        if (convPrice) {
-            convMarker.bindTooltip(convPrice, {
-                permanent: true,
-                direction: 'top',
-                offset: L.point(0, -30),
-                className: 'price-bubble-conv'
-            }).openTooltip();
-        }
-        combinedBounds.extend(L.latLng(convLat, convLng));
+            // Quantità aggiornate (Rabbocco = 10 L / 10 kWh)
+            var qta = isEv ? 35.0 : 30.0;
+            if (profilo === 'rabbocco') qta = 10.0;
+            else if (profilo === 'pieno') qta = isEv ? 60.0 : 50.0;
 
-        convMarker.on('click', function() {
-            convMarker.setZIndexOffset(1200);
-            destMarker.setZIndexOffset(1000);
-            if (typeof redMarker !== 'undefined') redMarker.setZIndexOffset(950);
-            inviaSelezioneAFlutter('conveniente', convLat, convLng);
-            calcolaPercorso(convLat, convLng);
-        });
+            var kmPerUnita = isEv ? 5.55 : 15.0;
+
+            // Estrae il numero dal prezzo (es. "1,859 €" -> 1.859)
+            function parsePrezzo(str) {
+                if (!str) return 0;
+                return parseFloat(str.replace('€', '').replace(',', '.').trim()) || 0;
+            }
+
+            var prezzoVerde = parsePrezzo(destPrice);
+            var prezzoArancione = parsePrezzo(convPrice);
+
+            // Helper per ottenere i km reali su strada con Valhalla (fallback Haversine * 1.3)
+            async function getKmStradali(latA, lngA, latB, lngB) {
+                try {
+                    var payload = {
+                        locations: [{ lat: latA, lon: lngA }, { lat: latB, lon: lngB }],
+                        costing: "auto",
+                        directions_options: { units: "kilometers" }
+                    };
+                    var res = await fetch("https://valhalla1.openstreetmap.de/route?json=" + encodeURIComponent(JSON.stringify(payload)));
+                    if (res.ok) {
+                        var data = await res.json();
+                        if (data.trip && data.trip.summary) {
+                            return data.trip.summary.length;
+                        }
+                    }
+                } catch (e) {
+                    console.warn("Fallback distanza stradale:", e);
+                }
+                // Fallback matematico se Valhalla non risponde
+                var R = 6371.0;
+                var dLat = (latB - latA) * Math.PI / 180;
+                var dLon = (lngB - lngA) * Math.PI / 180;
+                var a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                        Math.cos(latA * Math.PI / 180) * Math.cos(latB * Math.PI / 180) *
+                        Math.sin(dLon / 2) * Math.sin(dLon / 2);
+                return (R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))) * 1.3;
+            }
+
+            // Calcola in parallelo i percorsi reali verso Pin Verde e Pin Arancione
+            var percorsi = await Promise.all([
+                getKmStradali(cLat, cLng, destLat, destLng),
+                getKmStradali(cLat, cLng, convLat, convLng)
+            ]);
+
+            var kmVerde = percorsi[0];
+            var kmArancione = percorsi[1];
+
+            var costoRealeVerde = prezzoVerde * (qta + (2 * kmVerde) / kmPerUnita);
+            var costoRealeArancione = prezzoArancione * (qta + (2 * kmArancione) / kmPerUnita);
+            var risparmioNetto = costoRealeVerde - costoRealeArancione;
+
+            // Accende il Pin Arancione SOLO se conviene realmente anche su strada (entro 1.6 km stradali)
+            if (prezzoVerde > 0 && prezzoArancione > 0 && risparmioNetto > 0.01 && kmArancione <= 1.6) {
+                convMarker = L.marker(L.latLng(convLat, convLng), {
+                    icon: convIcon,
+                    zIndexOffset: 900
+                }).addTo(map);
+
+                if (convPrice) {
+                    convMarker.bindTooltip(convPrice, {
+                        permanent: true,
+                        direction: 'top',
+                        offset: L.point(0, -30),
+                        className: 'price-bubble-conv'
+                    }).openTooltip();
+                }
+
+                // Costruzione Popup esplicativo del Pin Arancione
+                var nomeProfiloCap = profilo.charAt(0).toUpperCase() + profilo.slice(1);
+                var unitaLabel = isEv ? (qta + ' kWh') : (qta + ' L');
+                var kmStr = kmArancione.toFixed(1).replace('.', ',');
+                var risparmioStr = risparmioNetto.toFixed(2).replace('.', ',');
+
+                var popupHtml =
+                    '<div style="font-family: -apple-system, BlinkMacSystemFont, \'Segoe UI\', Roboto, sans-serif; min-width: 195px; line-height: 1.35;">' +
+                        '<div style="background:#FFF3E0; color:#E65100; font-size:11px; font-weight:700; padding:3px 7px; border-radius:5px; display:inline-block; margin-bottom:5px;">' +
+                            '⚡ PIÙ CONVENIENTE (' + nomeProfiloCap + ': ' + unitaLabel + ')' +
+                        '</div>' +
+                        '<div style="font-size:16px; font-weight:800; color:#FF9100; margin-bottom:6px;">' + convPrice + '</div>' +
+                        '<div style="background:#F8F9FA; border-left:3px solid #FF9100; padding:5px 7px; border-radius:4px; font-size:12px; color:#222;">' +
+                            '<div>🛣️ Percorso reale: <b>' + kmStr + ' km</b></div>' +
+                            '<div>💰 Risparmio netto: <b style="color:#00A152;">+' + risparmioStr + ' €</b></div>' +
+                            '<div style="font-size:10px; color:#666; margin-top:3px;">Costo totale A/R inferiore al Pin Verde</div>' +
+                        '</div>' +
+                    '</div>';
+
+                convMarker.bindPopup(popupHtml, { offset: L.point(0, -25) });
+
+                combinedBounds.extend(L.latLng(convLat, convLng));
+                map.fitBounds(combinedBounds);
+
+                convMarker.on('click', function() {
+                    convMarker.setZIndexOffset(1200);
+                    destMarker.setZIndexOffset(1000);
+                    if (typeof redMarker !== 'undefined') redMarker.setZIndexOffset(950);
+                    convMarker.openPopup();
+                    inviaSelezioneAFlutter('conveniente', convLat, convLng);
+                    calcolaPercorso(convLat, convLng);
+                });
+            }
+        })();
     }
 
     // 3. Pin Rosso grande (#D50000) - Occasione entro +200m dal bordo (< Pin Verde)
