@@ -246,7 +246,7 @@
                 Math.abs(sLat - convLat) < 0.00005 &&
                 Math.abs(sLng - convLng) < 0.00005;
 
-            if (!isNaN(sLat) && !isNaN(sLng) && !isSameAsDest && !isSameAsConv) {
+            if (!isNaN(sLat) && !isNaN(sLng) && !isSameAsDest) {
                 var pillHtml = sPrice.length > 0
                     ? '<div class="station-pill">' + sPrice + ' €</div>'
                     : '<div class="station-pill-dot"></div>';
@@ -442,7 +442,7 @@ if (!hasDest) {
             var risparmioNetto = costoRealeVerde - costoRealeArancione;
 
             // Accende il Pin Arancione SOLO se conviene realmente anche su strada (entro 1.6 km stradali)
-            if (prezzoVerde > 0 && prezzoArancione > 0 && risparmioNetto > 0.01 && kmArancione <= 1.6) {
+            if (prezzoVerde > 0 && prezzoArancione > 0 && risparmioNetto > 0.01 && kmArancione <= 2.0) {
                 convMarker = L.marker(L.latLng(convLat, convLng), {
                     icon: convIcon,
                     zIndexOffset: 900
@@ -476,19 +476,36 @@ if (!hasDest) {
                         '</div>' +
                     '</div>';
 
-                convMarker.bindPopup(popupHtml, { offset: L.point(0, -25) });
+                               convMarker.bindPopup(popupHtml, {
+                    offset: L.point(0, -25),
+                    autoClose: false,
+                    closeOnClick: false
+                });
 
                 combinedBounds.extend(L.latLng(convLat, convLng));
                 map.fitBounds(combinedBounds);
 
-                convMarker.on('click', function() {
+                // Se il percorso attivo è già quello del Pin Arancione, apri subito il popup
+                if (Math.abs(activeRouteLat - convLat) < 0.0001 && Math.abs(activeRouteLng - convLng) < 0.0001) {
+                    setTimeout(function() {
+                        convMarker.openPopup();
+                    }, 150);
+                }
+
+                convMarker.on('click', function(e) {
+                    L.DomEvent.stopPropagation(e);
                     convMarker.setZIndexOffset(1200);
                     destMarker.setZIndexOffset(1000);
                     if (typeof redMarker !== 'undefined') redMarker.setZIndexOffset(950);
-                    convMarker.openPopup();
+
                     inviaSelezioneAFlutter('conveniente', convLat, convLng);
                     calcolaPercorso(convLat, convLng);
+
+                    setTimeout(function() {
+                        convMarker.openPopup();
+                    }, 150);
                 });
+
             }
         })();
     }
