@@ -338,7 +338,10 @@ if (!hasDest) {
                     var min = Math.max(1, Math.round(data.trip.summary.time / 60));
                     var banner = document.getElementById('route-banner');
                     banner.innerHTML = '🚗 ' + km + ' km &nbsp;•&nbsp; ' + min + ' min';
-                    banner.style.display = 'block';
+                   if (typeof convMarker === 'undefined' || !convMarker || !convMarker.isPopupOpen()) {
+                       banner.style.display = 'block';
+                   }
+
 
                     map.fitBounds(activeRouteLine.getBounds());
                 }
@@ -477,10 +480,21 @@ if (!hasDest) {
                     '</div>';
 
                     convMarker.bindPopup(popupHtml, {
-                    offset: L.point(0, -58),
+                    offset: L.point(0, -25),
                     autoClose: false,
                     closeOnClick: false
                 });
+// Nasconde la nuvoletta route-banner quando si apre il popup del Pin Arancione
+convMarker.on('popupopen', function() {
+    var banner = document.getElementById('route-banner');
+    if (banner) banner.style.display = 'none';
+});
+
+// La rimostra se l'utente chiude il popup con la X
+convMarker.on('popupclose', function() {
+    var banner = document.getElementById('route-banner');
+    if (banner) banner.style.display = 'block';
+});
 
                 combinedBounds.extend(L.latLng(convLat, convLng));
                 map.fitBounds(combinedBounds);
