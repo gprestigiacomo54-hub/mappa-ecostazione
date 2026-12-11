@@ -602,12 +602,12 @@ convMarker.on('popupclose', function() {
         });
     }
 
-     if (percorsoAttivo) {
-        map.fitBounds(combinedBounds, { padding: [35, 35] });
+    if (percorsoAttivo) {
+       map.fitBounds(combinedBounds, { padding: [35, 35] });
     } else {
-        map.fitBounds(combinedBounds);
-        calcolaPercorso(activeRouteLat, activeRouteLng);
-    }
+           map.fitBounds(combinedBounds);
+      }
+
 
 
 }
