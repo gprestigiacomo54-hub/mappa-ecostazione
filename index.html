@@ -183,6 +183,9 @@
             var routeColor = params.get('color') || '#1E88E5';
             var showRoute = params.get('route') === '1';
             var stationsParam = params.get('stations') || '';
+            var percorsoAttivo = params.get('percorsoAttivo') === '1';
+            var tripPointsParam = params.get('tripPoints') || '';
+
 
             var hasDest = (destLat !== 0 || destLng !== 0);
             var raggioMetri = raggioKm * 1000;
@@ -231,12 +234,16 @@
             });
 
             var centerMarker = L.marker(L.latLng(lat, lng), { icon: userIcon }).addTo(map);
-            var searchCircle = L.circle(L.latLng(lat, lng), {
-                color: '#00B8D4',
-                fillColor: '#00E5FF',
-                fillOpacity: hasDest ? 0.14 : 0.28,
-                weight: hasDest ? 2.0 : 3.0
-            }).setRadius(raggioMetri).addTo(map);
+            var searchCircle = null;
+            if (!percorsoAttivo) {
+                searchCircle = L.circle(L.latLng(lat, lng), {
+                    color: '#00B8D4',
+                    fillColor: '#00E5FF',
+                    fillOpacity: hasDest ? 0.14 : 0.28,
+                    weight: hasDest ? 2.0 : 3.0
+                }).setRadius(raggioMetri).addTo(map);
+            }
+
 
    if (stationsParam.length > 0) {
     var items = stationsParam.split('|');
@@ -282,10 +289,44 @@
     });
 }
 
-if (!hasDest) {
-    map.fitBounds(searchCircle.getBounds());
+var tripLine = null;
+if (percorsoAttivo && tripPointsParam.length > 0) {
+    var tripLatLngs = tripPointsParam.split('|').map(function(pair) {
+        var coords = pair.split(',');
+        return L.latLng(parseFloat(coords[0]), parseFloat(coords[1]));
+    }).filter(function(ll) {
+        return !isNaN(ll.lat) && !isNaN(ll.lng);
+    });
+
+    if (tripLatLngs.length >= 2) {
+        tripLine = L.polyline(tripLatLngs, {
+            color: routeColor,
+            weight: 6,
+            opacity: 0.85
+        }).addTo(map);
+
+        var endCoord = tripLatLngs[tripLatLngs.length - 1];
+        var arrivalIcon = L.divIcon({
+            className: '',
+            html: '<div style="background:#1A237E;color:#fff;border:2px solid #fff;border-radius:50%;width:26px;height:26px;display:flex;align-items:center;justify-content:center;font-size:13px;box-shadow:0 2px 6px rgba(0,0,0,0.45);">🏁</div>',
+            iconSize: L.point(26, 26),
+            iconAnchor: L.point(13, 13)
+        });
+        L.marker(endCoord, { icon: arrivalIcon, zIndexOffset: 900 })
+            .addTo(map)
+            .bindPopup('<b>Arrivo:</b> ' + destName);
+    }
+}
+
+if (!hasDest && !percorsoAttivo) {
+    if (searchCircle) map.fitBounds(searchCircle.getBounds());
+} else if (!hasDest && percorsoAttivo) {
+    if (tripLine) map.fitBounds(tripLine.getBounds(), { padding: [35, 35] });
 } else {
-    var combinedBounds = searchCircle.getBounds().extend(L.latLng(destLat, destLng));
+    var combinedBounds = percorsoAttivo
+        ? (tripLine ? tripLine.getBounds().extend(L.latLng(destLat, destLng)) : L.latLngBounds([L.latLng(lat, lng), L.latLng(destLat, destLng)]))
+        : searchCircle.getBounds().extend(L.latLng(destLat, destLng));
+
     var activeRouteLine = null;
 
     function inviaSelezioneAFlutter(tipo, sLat, sLng) {
@@ -507,7 +548,8 @@ convMarker.on('popupclose', function() {
 });
 
                 combinedBounds.extend(L.latLng(convLat, convLng));
-                map.fitBounds(combinedBounds);
+                map.fitBounds(combinedBounds, percorsoAttivo ? { padding: [35, 35] } : {});
+
 
                 // Se il percorso attivo è già quello del Pin Arancione, apri subito il popup
                 if (Math.abs(activeRouteLat - convLat) < 0.0001 && Math.abs(activeRouteLng - convLng) < 0.0001) {
@@ -560,8 +602,14 @@ convMarker.on('popupclose', function() {
         });
     }
 
-    map.fitBounds(combinedBounds);
-    calcolaPercorso(activeRouteLat, activeRouteLng);
+     if (percorsoAttivo) {
+        map.fitBounds(combinedBounds, { padding: [35, 35] });
+    } else {
+        map.fitBounds(combinedBounds);
+        calcolaPercorso(activeRouteLat, activeRouteLng);
+    }
+}
+
 }
 
         };
