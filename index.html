@@ -602,13 +602,15 @@ convMarker.on('popupclose', function() {
         });
     }
 
-    if (percorsoAttivo) {
-       map.fitBounds(combinedBounds, { padding: [35, 35] });
+        if (percorsoAttivo) {
+        map.fitBounds(combinedBounds, { padding: [35, 35] });
     } else {
-           map.fitBounds(combinedBounds);
-      }
+        map.fitBounds(combinedBounds);
+    }
 
-
+    if (showRoute && (activeRouteLat !== 0 || activeRouteLng !== 0)) {
+        calcolaPercorso(activeRouteLat, activeRouteLng);
+    }
 
 }
 
@@ -616,5 +618,6 @@ convMarker.on('popupclose', function() {
     </script>
 </body>
 </html>
+
 
 
