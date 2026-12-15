@@ -411,6 +411,7 @@ if (!hasDest && !percorsoAttivo) {
     if (destPrice) {
         destMarker.bindTooltip(destPrice, {
             permanent: true,
+            interactive: false,
             direction: 'top',
             offset: L.point(0, -30),
             className: 'price-bubble-eco'
@@ -421,14 +422,13 @@ if (!hasDest && !percorsoAttivo) {
 
     destMarker.on('click', function() {
         destMarker.setZIndexOffset(1200);
-        if (typeof convMarker !== 'undefined') convMarker.setZIndexOffset(900);
+        if (typeof convMarker !== 'undefined') convMarker.setZIndexOffset(1100);
         if (typeof redMarker !== 'undefined') redMarker.setZIndexOffset(950);
         inviaSelezioneAFlutter('economica', destLat, destLng);
         calcolaPercorso(destLat, destLng);
     });
 
-    // 2. Pin Arancione grande (#FF9100) - Più conveniente dentro R
-        // 2. Pin Arancione grande (#FF9100) - Verifica percorso reale su strada + Popup
+    // 2. Pin Arancione grande (#FF9100) - Verifica percorso reale su strada + Popup
     var convMarker;
     if (hasConv) {
         (async function verificaEDisegnaPinArancione() {
@@ -462,7 +462,7 @@ if (!hasDest && !percorsoAttivo) {
                         costing: "auto",
                         directions_options: { units: "kilometers" }
                     };
-                    var res = await fetch("https://valhalla1.openstreetmap.de/route?json=" + encodeURIComponent(JSON.stringify(payload)));
+                    var res = await fetch("https://openstreetmap.de" + encodeURIComponent(JSON.stringify(payload)));
                     if (res.ok) {
                         var data = await res.json();
                         if (data.trip && data.trip.summary) {
@@ -495,16 +495,24 @@ if (!hasDest && !percorsoAttivo) {
             var costoRealeArancione = prezzoArancione * (qta + (2 * kmArancione) / kmPerUnita);
             var risparmioNetto = costoRealeVerde - costoRealeArancione;
 
-            // Accende il Pin Arancione SOLO se conviene realmente anche su strada (entro 1.6 km stradali)
+            // Accende il Pin Arancione SOLO se conviene realmente anche su strada (entro 2.0 km stradali)
             if (prezzoVerde > 0 && prezzoArancione > 0 && risparmioNetto > 0.01 && kmArancione <= 2.0) {
-                convMarker = L.marker(L.latLng(convLat, convLng), {
+                // Evita sovrapposizione esatta se i due pin sono a meno di ~15 metri
+                var renderConvLat = convLat;
+                var renderConvLng = convLng;
+                if (Math.abs(destLat - convLat) < 0.00015 && Math.abs(destLng - convLng) < 0.00015) {
+                    renderConvLng = convLng + 0.00015;
+                }
+
+                convMarker = L.marker(L.latLng(renderConvLat, renderConvLng), {
                     icon: convIcon,
-                    zIndexOffset: 900
+                    zIndexOffset: 1100
                 }).addTo(map);
 
                 if (convPrice) {
                     convMarker.bindTooltip(convPrice, {
                         permanent: true,
+                        interactive: false,
                         direction: 'top',
                         offset: L.point(0, -30),
                         className: 'price-bubble-conv'
@@ -530,51 +538,52 @@ if (!hasDest && !percorsoAttivo) {
                         '</div>' +
                     '</div>';
 
-                    convMarker.bindPopup(popupHtml, {
+                convMarker.bindPopup(popupHtml, {
                     offset: L.point(0, -25),
                     autoClose: false,
                     closeOnClick: false
                 });
-// Nasconde la nuvoletta route-banner quando si apre il popup del Pin Arancione
-convMarker.on('popupopen', function() {
-    var banner = document.getElementById('route-banner');
-    if (banner) banner.style.display = 'none';
-});
 
-// La rimostra se l'utente chiude il popup con la X
-convMarker.on('popupclose', function() {
-    var banner = document.getElementById('route-banner');
-    if (banner) banner.style.display = 'block';
-});
+                convMarker.on('popupopen', function() {
+                    var banner = document.getElementById('route-banner');
+                    if (banner) banner.style.display = 'none';
+                });
 
-                combinedBounds.extend(L.latLng(convLat, convLng));
+                convMarker.on('popupclose', function() {
+                    var banner = document.getElementById('route-banner');
+                    if (banner) banner.style.display = 'block';
+                });
+
+                combinedBounds.extend(L.latLng(renderConvLat, renderConvLng));
                 map.fitBounds(combinedBounds, percorsoAttivo ? { padding: [35, 35] } : {});
 
-
-                // Se il percorso attivo è già quello del Pin Arancione, apri subito il popup
-                if (Math.abs(activeRouteLat - convLat) < 0.0001 && Math.abs(activeRouteLng - convLng) < 0.0001) {
-                    setTimeout(function() {
+                // Apri subito il popup quando il Pin Arancione viene disegnato
+                setTimeout(function() {
+                    if (convMarker && map.hasLayer(convMarker)) {
                         convMarker.openPopup();
-                    }, 150);
-                }
+                    }
+                }, 200);
 
                 convMarker.on('click', function(e) {
                     L.DomEvent.stopPropagation(e);
-                    convMarker.setZIndexOffset(1200);
+                    convMarker.setZIndexOffset(1300);
                     destMarker.setZIndexOffset(1000);
                     if (typeof redMarker !== 'undefined') redMarker.setZIndexOffset(950);
 
+                    convMarker.openPopup();
                     inviaSelezioneAFlutter('conveniente', convLat, convLng);
                     calcolaPercorso(convLat, convLng);
 
                     setTimeout(function() {
-                        convMarker.openPopup();
-                    }, 150);
+                        if (convMarker && map.hasLayer(convMarker)) {
+                            convMarker.openPopup();
+                        }
+                    }, 400);
                 });
-
             }
         })();
     }
+ 
 
     // 3. Pin Rosso grande (#D50000) - Occasione entro +200m dal bordo (< Pin Verde)
     if (hasRed) {
