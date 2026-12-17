@@ -655,7 +655,7 @@
                             banner.style.display = 'block';
 
                             map.fitBounds(userTripLine.getBounds(), { padding: L.point(40, 40) });
-// --- FILTRO STAZIONI ENTRO 0,5 KM DALLA POLILINEA ---
+                        // --- FILTRO STAZIONI ENTRO 0,5 KM DALLA POLILINEA ---
                         function distPuntoSegmentoKm(pLat, pLng, aLat, aLng, bLat, bLng) {
                             var cosLat = Math.cos((pLat * Math.PI) / 180);
                             var px = pLng * 111.32 * cosLat, py = pLat * 110.574;
@@ -700,15 +700,14 @@
                             }
                         });
                     }
-                           
-                   
-                    })
-                    .catch(function(err) { console.error('Errore Valhalla destinazione utente:', err); });
+                })
+                .catch(function(err) { console.error('Errore Valhalla destinazione utente:', err); });
             }
         };
     </script>
 </body>
 </html>
+
 
 
 
