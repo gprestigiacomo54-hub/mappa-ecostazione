@@ -148,9 +148,9 @@
     <div id="route-banner"></div>
     <div id="map"></div>
 
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+    <script src="https://cloudflare.com"></script>
     <script>
-               window.onload = function() {
+        window.onload = function() {
             var params = new URLSearchParams(window.location.search);
             var stationType = params.get('type') || 'fuel';
             var lat = parseFloat(params.get('lat')) || 41.9028;
@@ -171,12 +171,12 @@
             var hasRed = !isNaN(redLat) && !isNaN(redLng) && redLat !== 0 && redLng !== 0;
 
             var redIcon = L.divIcon({
-    className: '',
-    html: '<div class="red-pin"></div>',
-    iconSize: L.point(30, 30),
-    iconAnchor: L.point(15, 30),
-    popupAnchor: L.point(0, -28)
-});
+                className: '',
+                html: '<div class="red-pin"></div>',
+                iconSize: L.point(30, 30),
+                iconAnchor: L.point(15, 30),
+                popupAnchor: L.point(0, -28)
+            });
 
             var hasConv = (convLat !== 0 || convLng !== 0) &&
                 !(Math.abs(convLat - destLat) < 0.00005 && Math.abs(convLng - destLng) < 0.00005);
@@ -185,7 +185,7 @@
             var stationsParam = params.get('stations') || '';
             var percorsoAttivo = params.get('percorsoAttivo') === '1';
             var tripPointsParam = params.get('tripPoints') || '';
-
+            var isUserDest = params.get('userDest') === '1';
 
             var hasDest = (destLat !== 0 || destLng !== 0);
             var raggioMetri = raggioKm * 1000;
@@ -235,7 +235,7 @@
 
             var centerMarker = L.marker(L.latLng(lat, lng), { icon: userIcon }).addTo(map);
             var searchCircle = null;
-            if (!percorsoAttivo) {
+            if (!percorsoAttivo && !isUserDest) {
                 searchCircle = L.circle(L.latLng(lat, lng), {
                     color: '#00B8D4',
                     fillColor: '#00E5FF',
@@ -244,385 +244,420 @@
                 }).setRadius(raggioMetri).addTo(map);
             }
 
+            var activeRouteLine = null;
 
-   if (stationsParam.length > 0) {
-    var items = stationsParam.split('|');
-    items.forEach(function(item) {
-        var parts = item.split(',');
-        if (parts.length >= 2) {
-            var sLat = parseFloat(parts[0]);
-            var sLng = parseFloat(parts[1]);
-            var sPrice = parts.length >= 4 ? (parts[2].trim() + ',' + parts[3].trim()) : (parts.length === 3 ? parts[2].trim() : '');
- 
+            function inviaSelezioneAFlutter(tipo, sLat, sLng) {
+                var payload = JSON.stringify({ tipo: tipo, lat: sLat, lng: sLng });
+                if (window.FlutterChannel && window.FlutterChannel.postMessage) {
+                    window.FlutterChannel.postMessage(payload);
+                }
+                if (window.parent && window.parent !== window) {
+                    window.parent.postMessage(payload, '*');
+                }
+            }
 
-            var isSameAsDest = hasDest &&
-                Math.abs(sLat - destLat) < 0.00005 &&
-                Math.abs(sLng - destLng) < 0.00005;
+            function decodePolyline6(str) {
+                var index = 0, lat = 0, lng = 0, coordinates = new Array(), shift = 0, result = 0, byte = null, latitude_change, longitude_change, factor = 1e6;
+                while (index < str.length) {
+                    byte = null; shift = 0; result = 0;
+                    do { byte = str.charCodeAt(index++) - 63; result |= (byte & 0x1f) << shift; shift += 5; } while (byte >= 0x20);
+                    latitude_change = ((result & 1) ? ~(result >> 1) : (result >> 1));
+                    shift = result = 0;
+                    do { byte = str.charCodeAt(index++) - 63; result |= (byte & 0x1f) << shift; shift += 5; } while (byte >= 0x20);
+                    longitude_change = ((result & 1) ? ~(result >> 1) : (result >> 1));
+                    lat += latitude_change;
+                    lng += longitude_change;
+                    coordinates.push(L.latLng(lat / factor, lng / factor));
+                }
+                return coordinates;
+            }
 
-            var isSameAsConv = hasConv &&
-                Math.abs(sLat - convLat) < 0.00005 &&
-                Math.abs(sLng - convLng) < 0.00005;
+            function calcolaPercorso(targetLat, targetLng) {
+                if (!showRoute) return;
+                if (activeRouteLine) {
+                    map.removeLayer(activeRouteLine);
+                    activeRouteLine = null;
+                }
+                var currentParams = new URLSearchParams(window.location.search);
+                var valhallaPayload = {
+                    locations: [
+                        { lat: parseFloat(currentParams.get('lat')), lon: parseFloat(currentParams.get('lng')) },
+                        { lat: parseFloat(targetLat), lon: parseFloat(targetLng) }
+                    ],
+                    costing: "auto",
+                    directions_options: { units: "kilometers" }
+                };
 
-            if (!isNaN(sLat) && !isNaN(sLng) && !isSameAsDest) {
-                var pillHtml = sPrice.length > 0
-                    ? '<div class="station-pill">' + sPrice + ' €</div>'
-                    : '<div class="station-pill-dot"></div>';
+                var valhallaUrl = "https://openstreetmap.de" + encodeURIComponent(JSON.stringify(valhallaPayload));
 
-                var pillIcon = L.divIcon({
-                    className: '',
-                    html: pillHtml,
-                    iconSize: sPrice.length > 0 ? L.point(54, 22) : L.point(14, 14),
-                    iconAnchor: sPrice.length > 0 ? L.point(27, 11) : L.point(7, 7)
-                });
+                fetch(valhallaUrl)
+                    .then(function(res) { return res.json(); })
+                    .then(function(data) {
+                        if (data.trip && data.trip.legs && data.trip.legs.length > 0) {
+                            var leg = data.trip.legs[0];
+                            var routeCoords = decodePolyline6(leg.shape);
+                            activeRouteLine = L.polyline(routeCoords, {
+                                color: routeColor,
+                                weight: 6,
+                                opacity: 0.85
+                            }).addTo(map);
 
-                var pillMarker = L.marker(L.latLng(sLat, sLng), {
-                    icon: pillIcon,
-                    zIndexOffset: 100
-                }).addTo(map);
+                            var km = data.trip.summary.length.toFixed(1).replace('.', ',');
+                            var min = Math.max(1, Math.round(data.trip.summary.time / 60));
+                            var banner = document.getElementById('route-banner');
+                            banner.innerHTML = '🚗 ' + km + ' km &nbsp;•&nbsp; ' + min + ' min';
+                            if (typeof convMarker === 'undefined' || !convMarker || !convMarker.isPopupOpen()) {
+                                banner.style.display = 'block';
+                            }
 
-                pillMarker.on('click', function() {
-                    inviaSelezioneAFlutter('altra', sLat, sLng);
-                    calcolaPercorso(sLat, sLng);
+                            map.fitBounds(activeRouteLine.getBounds());
+                        }
+                    })
+                    .catch(function(err) {
+                        console.error('Errore Valhalla:', err);
+                    });
+            }
+            if (stationsParam.length > 0) {
+                var items = stationsParam.split('|');
+                items.forEach(function(item) {
+                    var parts = item.split(',');
+                    if (parts.length >= 2) {
+                        var sLat = parseFloat(parts[0]);
+                        var sLng = parseFloat(parts[1]);
+                        var sPrice = parts.length >= 4 ? (parts[2].trim() + ',' + parts[3].trim()) : (parts.length === 3 ? parts[2].trim() : '');
+
+                        var isSameAsDest = hasDest &&
+                            Math.abs(sLat - destLat) < 0.00005 &&
+                            Math.abs(sLng - destLng) < 0.00005;
+
+                        var isSameAsConv = hasConv &&
+                            Math.abs(sLat - convLat) < 0.00005 &&
+                            Math.abs(sLng - convLng) < 0.00005;
+
+                        if (!isNaN(sLat) && !isNaN(sLng) && !isSameAsDest) {
+                            var pillHtml = sPrice.length > 0
+                                ? '<div class="station-pill">' + sPrice + ' €</div>'
+                                : '<div class="station-pill-dot"></div>';
+
+                            var pillIcon = L.divIcon({
+                                className: '',
+                                html: pillHtml,
+                                iconSize: sPrice.length > 0 ? L.point(54, 22) : L.point(14, 14),
+                                iconAnchor: sPrice.length > 0 ? L.point(27, 11) : L.point(7, 7)
+                            });
+
+                            var pillMarker = L.marker(L.latLng(sLat, sLng), {
+                                icon: pillIcon,
+                                zIndexOffset: 100
+                            }).addTo(map);
+
+                            pillMarker.on('click', function() {
+                                inviaSelezioneAFlutter('altra', sLat, sLng);
+                                calcolaPercorso(sLat, sLng);
+                            });
+                        }
+                    }
                 });
             }
-        }
-    });
-}
 
-var tripLine = null;
-if (percorsoAttivo && tripPointsParam.length > 0) {
-    var tripLatLngs = tripPointsParam.split('|').map(function(pair) {
-        var coords = pair.split(',');
-        return L.latLng(parseFloat(coords[0]), parseFloat(coords[1]));
-    }).filter(function(ll) {
-        return !isNaN(ll.lat) && !isNaN(ll.lng);
-    });
+            var tripLine = null;
+            if (percorsoAttivo && tripPointsParam.length > 0) {
+                var tripLatLngs = tripPointsParam.split('|').map(function(pair) {
+                    var coords = pair.split(',');
+                    return L.latLng(parseFloat(coords[0]), parseFloat(coords[1]));
+                }).filter(function(ll) {
+                    return !isNaN(ll.lat) && !isNaN(ll.lng);
+                });
 
-    if (tripLatLngs.length >= 2) {
-        tripLine = L.polyline(tripLatLngs, {
-            color: routeColor,
-            weight: 6,
-            opacity: 0.85
-        }).addTo(map);
-
-        var endCoord = tripLatLngs[tripLatLngs.length - 1];
-        var arrivalIcon = L.divIcon({
-            className: '',
-            html: '<div style="background:#1A237E;color:#fff;border:2px solid #fff;border-radius:50%;width:26px;height:26px;display:flex;align-items:center;justify-content:center;font-size:13px;box-shadow:0 2px 6px rgba(0,0,0,0.45);">🏁</div>',
-            iconSize: L.point(26, 26),
-            iconAnchor: L.point(13, 13)
-        });
-        L.marker(endCoord, { icon: arrivalIcon, zIndexOffset: 900 })
-            .addTo(map)
-            .bindPopup('<b>Arrivo:</b> ' + destName);
-    }
-}
-
-if (!hasDest && !percorsoAttivo) {
-    if (searchCircle) map.fitBounds(searchCircle.getBounds());
-} else if (!hasDest && percorsoAttivo) {
-    if (tripLine) map.fitBounds(tripLine.getBounds(), { padding: [35, 35] });
-} else {
-    var combinedBounds = percorsoAttivo
-        ? (tripLine ? tripLine.getBounds().extend(L.latLng(destLat, destLng)) : L.latLngBounds([L.latLng(lat, lng), L.latLng(destLat, destLng)]))
-        : searchCircle.getBounds().extend(L.latLng(destLat, destLng));
-
-    var activeRouteLine = null;
-
-    function inviaSelezioneAFlutter(tipo, sLat, sLng) {
-        var payload = JSON.stringify({ tipo: tipo, lat: sLat, lng: sLng });
-        if (window.FlutterChannel && window.FlutterChannel.postMessage) {
-            window.FlutterChannel.postMessage(payload);
-        }
-        if (window.parent && window.parent !== window) {
-            window.parent.postMessage(payload, '*');
-        }
-    }
-
-    function decodePolyline6(str) {
-        var index = 0, lat = 0, lng = 0, coordinates = new Array(), shift = 0, result = 0, byte = null, latitude_change, longitude_change, factor = 1e6;
-        while (index < str.length) {
-            byte = null; shift = 0; result = 0;
-            do { byte = str.charCodeAt(index++) - 63; result |= (byte & 0x1f) << shift; shift += 5; } while (byte >= 0x20);
-            latitude_change = ((result & 1) ? ~(result >> 1) : (result >> 1));
-            shift = result = 0;
-            do { byte = str.charCodeAt(index++) - 63; result |= (byte & 0x1f) << shift; shift += 5; } while (byte >= 0x20);
-            longitude_change = ((result & 1) ? ~(result >> 1) : (result >> 1));
-            lat += latitude_change;
-            lng += longitude_change;
-            coordinates.push(L.latLng(lat / factor, lng / factor));
-        }
-        return coordinates;
-    }
-
-    function calcolaPercorso(targetLat, targetLng) {
-        if (!showRoute) return;
-        if (activeRouteLine) {
-            map.removeLayer(activeRouteLine);
-            activeRouteLine = null;
-        }
-        var currentParams = new URLSearchParams(window.location.search);
-        var valhallaPayload = {
-            locations: [
-                { lat: parseFloat(currentParams.get('lat')), lon: parseFloat(currentParams.get('lng')) },
-                { lat: parseFloat(targetLat), lon: parseFloat(targetLng) }
-            ],
-            costing: "auto",
-            directions_options: { units: "kilometers" }
-        };
-
-        var valhallaUrl = "https://valhalla1.openstreetmap.de/route?json=" + encodeURIComponent(JSON.stringify(valhallaPayload));
-
-        fetch(valhallaUrl)
-            .then(function(res) { return res.json(); })
-            .then(function(data) {
-                if (data.trip && data.trip.legs && data.trip.legs.length > 0) {
-                    var leg = data.trip.legs[0];
-                    var routeCoords = decodePolyline6(leg.shape);
-                    activeRouteLine = L.polyline(routeCoords, {
+                if (tripLatLngs.length >= 2) {
+                    tripLine = L.polyline(tripLatLngs, {
                         color: routeColor,
                         weight: 6,
                         opacity: 0.85
                     }).addTo(map);
 
-                    var km = data.trip.summary.length.toFixed(1).replace('.', ',');
-                    var min = Math.max(1, Math.round(data.trip.summary.time / 60));
-                    var banner = document.getElementById('route-banner');
-                    banner.innerHTML = '🚗 ' + km + ' km &nbsp;•&nbsp; ' + min + ' min';
-                   if (typeof convMarker === 'undefined' || !convMarker || !convMarker.isPopupOpen()) {
-                       banner.style.display = 'block';
-                   }
-
-
-                    map.fitBounds(activeRouteLine.getBounds());
+                    var endCoord = tripLatLngs[tripLatLngs.length - 1];
+                    var arrivalIcon = L.divIcon({
+                        className: '',
+                        html: '<div style="background:#1A237E;color:#fff;border:2px solid #fff;border-radius:50%;width:26px;height:26px;display:flex;align-items:center;justify-content:center;font-size:13px;box-shadow:0 2px 6px rgba(0,0,0,0.45);">🏁</div>',
+                        iconSize: L.point(26, 26),
+                        iconAnchor: L.point(13, 13)
+                    });
+                    L.marker(endCoord, { icon: arrivalIcon, zIndexOffset: 900 })
+                        .addTo(map)
+                        .bindPopup('<b>Arrivo:</b> ' + destName);
                 }
-            })
-            .catch(function(err) {
-                console.error('Errore Valhalla:', err);
-            });
-    }
-
-    // 1. Pin Verde grande (#00C853) - Più economico dentro R
-    var destMarker = L.marker(L.latLng(destLat, destLng), {
-        icon: destIcon,
-        zIndexOffset: 1000
-    }).addTo(map);
-
-    if (destPrice) {
-        destMarker.bindTooltip(destPrice, {
-            permanent: true,
-            interactive: false,
-            direction: 'top',
-            offset: L.point(0, -30),
-            className: 'price-bubble-eco'
-        }).openTooltip();
-    } else {
-        destMarker.bindPopup('<b>' + destName + '</b>').openPopup();
-    }
-
-    destMarker.on('click', function() {
-        destMarker.setZIndexOffset(1200);
-        if (typeof convMarker !== 'undefined') convMarker.setZIndexOffset(1100);
-        if (typeof redMarker !== 'undefined') redMarker.setZIndexOffset(950);
-        inviaSelezioneAFlutter('economica', destLat, destLng);
-        calcolaPercorso(destLat, destLng);
-    });
-
-    // 2. Pin Arancione grande (#FF9100) - Verifica percorso reale su strada + Popup
-    var convMarker;
-    if (hasConv) {
-        (async function verificaEDisegnaPinArancione() {
-            var currentParams = new URLSearchParams(window.location.search);
-            var cLat = parseFloat(currentParams.get('lat'));
-            var cLng = parseFloat(currentParams.get('lng'));
-            var profilo = (currentParams.get('profilo') || 'Standard').toLowerCase();
-            var isEv = (currentParams.get('type') === 'ev');
-
-            // Quantità aggiornate (Rabbocco = 10 L / 10 kWh)
-            var qta = isEv ? 35.0 : 30.0;
-            if (profilo === 'rabbocco') qta = 10.0;
-            else if (profilo === 'pieno') qta = isEv ? 60.0 : 50.0;
-
-            var kmPerUnita = isEv ? 5.55 : 15.0;
-
-            // Estrae il numero dal prezzo (es. "1,859 €" -> 1.859)
-            function parsePrezzo(str) {
-                if (!str) return 0;
-                return parseFloat(str.replace('€', '').replace(',', '.').trim()) || 0;
             }
 
-            var prezzoVerde = parsePrezzo(destPrice);
-            var prezzoArancione = parsePrezzo(convPrice);
+            if (!hasDest && !percorsoAttivo) {
+                if (searchCircle) map.fitBounds(searchCircle.getBounds());
+            } else if (!hasDest && percorsoAttivo) {
+                if (tripLine) map.fitBounds(tripLine.getBounds(), { padding: [35, 35] });
+            } else {
+                var combinedBounds = (percorsoAttivo || isUserDest)
+                    ? (tripLine ? tripLine.getBounds().extend(L.latLng(destLat, destLng)) : L.latLngBounds([L.latLng(lat, lng), L.latLng(destLat, destLng)]))
+                    : searchCircle.getBounds().extend(L.latLng(destLat, destLng));
 
-            // Helper per ottenere i km reali su strada con Valhalla (fallback Haversine * 1.3)
-            async function getKmStradali(latA, lngA, latB, lngB) {
-                try {
-                    var payload = {
-                        locations: [{ lat: latA, lon: lngA }, { lat: latB, lon: lngB }],
-                        costing: "auto",
-                        directions_options: { units: "kilometers" }
-                    };
-                    var res = await fetch("https://openstreetmap.de" + encodeURIComponent(JSON.stringify(payload)));
-                    if (res.ok) {
-                        var data = await res.json();
-                        if (data.trip && data.trip.summary) {
-                            return data.trip.summary.length;
-                        }
-                    }
-                } catch (e) {
-                    console.warn("Fallback distanza stradale:", e);
-                }
-                // Fallback matematico se Valhalla non risponde
-                var R = 6371.0;
-                var dLat = (latB - latA) * Math.PI / 180;
-                var dLon = (lngB - lngA) * Math.PI / 180;
-                var a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-                        Math.cos(latA * Math.PI / 180) * Math.cos(latB * Math.PI / 180) *
-                        Math.sin(dLon / 2) * Math.sin(dLon / 2);
-                return (R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))) * 1.3;
-            }
-
-            // Calcola in parallelo i percorsi reali verso Pin Verde e Pin Arancione
-            var percorsi = await Promise.all([
-                getKmStradali(cLat, cLng, destLat, destLng),
-                getKmStradali(cLat, cLng, convLat, convLng)
-            ]);
-
-            var kmVerde = percorsi[0];
-            var kmArancione = percorsi[1];
-
-            var costoRealeVerde = prezzoVerde * (qta + (2 * kmVerde) / kmPerUnita);
-            var costoRealeArancione = prezzoArancione * (qta + (2 * kmArancione) / kmPerUnita);
-            var risparmioNetto = costoRealeVerde - costoRealeArancione;
-
-            // Accende il Pin Arancione SOLO se conviene realmente anche su strada (entro 2.0 km stradali)
-            if (prezzoVerde > 0 && prezzoArancione > 0 && risparmioNetto > 0.01 && kmArancione <= 2.0) {
-                // Evita sovrapposizione esatta se i due pin sono a meno di ~15 metri
-                var renderConvLat = convLat;
-                var renderConvLng = convLng;
-                if (Math.abs(destLat - convLat) < 0.00015 && Math.abs(destLng - convLng) < 0.00015) {
-                    renderConvLng = convLng + 0.00015;
-                }
-
-                convMarker = L.marker(L.latLng(renderConvLat, renderConvLng), {
-                    icon: convIcon,
-                    zIndexOffset: 1100
+                // 1. Pin Verde grande (#00C853) - Più economico dentro R
+                var destMarker = L.marker(L.latLng(destLat, destLng), {
+                    icon: destIcon,
+                    zIndexOffset: 1000
                 }).addTo(map);
 
-                if (convPrice) {
-                    convMarker.bindTooltip(convPrice, {
+                if (destPrice) {
+                    destMarker.bindTooltip(destPrice, {
                         permanent: true,
                         interactive: false,
                         direction: 'top',
                         offset: L.point(0, -30),
-                        className: 'price-bubble-conv'
+                        className: 'price-bubble-eco'
                     }).openTooltip();
+                } else {
+                    destMarker.bindPopup('<b>' + destName + '</b>').openPopup();
                 }
 
-                // Costruzione Popup esplicativo del Pin Arancione
-                var nomeProfiloCap = profilo.charAt(0).toUpperCase() + profilo.slice(1);
-                var unitaLabel = isEv ? (qta + ' kWh') : (qta + ' L');
-                var kmStr = kmArancione.toFixed(1).replace('.', ',');
-                var risparmioStr = risparmioNetto.toFixed(2).replace('.', ',');
-
-                var popupHtml =
-                    '<div style="font-family: -apple-system, BlinkMacSystemFont, \'Segoe UI\', Roboto, sans-serif; min-width: 195px; line-height: 1.35;">' +
-                        '<div style="background:#FFF3E0; color:#E65100; font-size:11px; font-weight:700; padding:3px 7px; border-radius:5px; display:inline-block; margin-bottom:5px;">' +
-                            '⚡ PIÙ CONVENIENTE (' + nomeProfiloCap + ': ' + unitaLabel + ')' +
-                        '</div>' +
-                        '<div style="font-size:16px; font-weight:800; color:#FF9100; margin-bottom:6px;">' + convPrice + '</div>' +
-                        '<div style="background:#F8F9FA; border-left:3px solid #FF9100; padding:5px 7px; border-radius:4px; font-size:12px; color:#222;">' +
-                            '<div>🛣️ Percorso reale: <b>' + kmStr + ' km</b></div>' +
-                            '<div>💰 Risparmio netto: <b style="color:#00A152;">+' + risparmioStr + ' €</b></div>' +
-                            '<div style="font-size:10px; color:#666; margin-top:3px;">Costo totale A/R inferiore al Pin Verde</div>' +
-                        '</div>' +
-                    '</div>';
-
-                convMarker.bindPopup(popupHtml, {
-                    offset: L.point(0, -25),
-                    autoClose: false,
-                    closeOnClick: false
-                });
-
-                convMarker.on('popupopen', function() {
-                    var banner = document.getElementById('route-banner');
-                    if (banner) banner.style.display = 'none';
-                });
-
-                convMarker.on('popupclose', function() {
-                    var banner = document.getElementById('route-banner');
-                    if (banner) banner.style.display = 'block';
-                });
-
-                combinedBounds.extend(L.latLng(renderConvLat, renderConvLng));
-                map.fitBounds(combinedBounds, percorsoAttivo ? { padding: [35, 35] } : {});
-
-                // Apri subito il popup quando il Pin Arancione viene disegnato
-                setTimeout(function() {
-                    if (convMarker && map.hasLayer(convMarker)) {
-                        convMarker.openPopup();
-                    }
-                }, 200);
-
-                convMarker.on('click', function(e) {
-                    L.DomEvent.stopPropagation(e);
-                    convMarker.setZIndexOffset(1300);
-                    destMarker.setZIndexOffset(1000);
+                destMarker.on('click', function() {
+                    destMarker.setZIndexOffset(1200);
+                    if (typeof convMarker !== 'undefined') convMarker.setZIndexOffset(1100);
                     if (typeof redMarker !== 'undefined') redMarker.setZIndexOffset(950);
-
-                    convMarker.openPopup();
-                    inviaSelezioneAFlutter('conveniente', convLat, convLng);
-                    calcolaPercorso(convLat, convLng);
-
-                    setTimeout(function() {
-                        if (convMarker && map.hasLayer(convMarker)) {
-                            convMarker.openPopup();
-                        }
-                    }, 400);
+                    inviaSelezioneAFlutter('economica', destLat, destLng);
+                    calcolaPercorso(destLat, destLng);
                 });
+
+                // 2. Pin Arancione grande (#FF9100) - Verifica percorso reale su strada + Popup
+                var convMarker;
+                if (hasConv) {
+                    (async function verificaEDisegnaPinArancione() {
+                        var currentParams = new URLSearchParams(window.location.search);
+                        var cLat = parseFloat(currentParams.get('lat'));
+                        var cLng = parseFloat(currentParams.get('lng'));
+                        var profilo = (currentParams.get('profilo') || 'Standard').toLowerCase();
+                        var isEv = (currentParams.get('type') === 'ev');
+
+                        // Quantità aggiornate (Rabbocco = 10 L / 10 kWh)
+                        var qta = isEv ? 35.0 : 30.0;
+                        if (profilo === 'rabbocco') qta = 10.0;
+                        else if (profilo === 'pieno') qta = isEv ? 60.0 : 50.0;
+
+                        var kmPerUnita = isEv ? 5.55 : 15.0;
+
+                        // Estrae il numero dal prezzo (es. "1,859 €" -> 1.859)
+                        function parsePrezzo(str) {
+                            if (!str) return 0;
+                            return parseFloat(str.replace('€', '').replace(',', '.').trim()) || 0;
+                        }
+
+                        var prezzoVerde = parsePrezzo(destPrice);
+                        var prezzoArancione = parsePrezzo(convPrice);
+
+                        // Helper per ottenere i km reali su strada con Valhalla (fallback Haversine * 1.3)
+                        async function getKmStradali(latA, lngA, latB, lngB) {
+                            try {
+                                var payload = {
+                                    locations: [{ lat: latA, lon: lngA }, { lat: latB, lon: lngB }],
+                                    costing: "auto",
+                                    directions_options: { units: "kilometers" }
+                                };
+                                var res = await fetch("https://openstreetmap.de" + encodeURIComponent(JSON.stringify(payload)));
+                                if (res.ok) {
+                                    var data = await res.json();
+                                    if (data.trip && data.trip.summary) {
+                                        return data.trip.summary.length;
+                                    }
+                                }
+                            } catch (e) {
+                                console.warn("Fallback distanza stradale:", e);
+                            }
+                            // Fallback matematico se Valhalla non risponde
+                            var R = 6371.0;
+                            var dLat = (latB - latA) * Math.PI / 180;
+                            var dLon = (lngB - lngA) * Math.PI / 180;
+                            var a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                                    Math.cos(latA * Math.PI / 180) * Math.cos(latB * Math.PI / 180) *
+                                    Math.sin(dLon / 2) * Math.sin(dLon / 2);
+                            return (R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))) * 1.3;
+                        }
+                        // Calcola in parallelo i percorsi reali verso Pin Verde e Pin Arancione
+                        var percorsi = await Promise.all([
+                            getKmStradali(cLat, cLng, destLat, destLng),
+                            getKmStradali(cLat, cLng, convLat, convLng)
+                        ]);
+
+                        var kmVerde = percorsi[0];
+                        var kmArancione = percorsi[1];
+
+                        var costoRealeVerde = prezzoVerde * (qta + (2 * kmVerde) / kmPerUnita);
+                        var costoRealeArancione = prezzoArancione * (qta + (2 * kmArancione) / kmPerUnita);
+                        var risparmioNetto = costoRealeVerde - costoRealeArancione;
+
+                        // Accende il Pin Arancione SOLO se conviene realmente anche su strada (entro 2.0 km stradali)
+                        if (prezzoVerde > 0 && prezzoArancione > 0 && risparmioNetto > 0.01 && kmArancione <= 2.0) {
+                            // Evita sovrapposizione esatta se i due pin sono a meno di ~15 metri
+                            var renderConvLat = convLat;
+                            var renderConvLng = convLng;
+                            if (Math.abs(destLat - convLat) < 0.00015 && Math.abs(destLng - convLng) < 0.00015) {
+                                renderConvLng = convLng + 0.00015;
+                            }
+
+                            convMarker = L.marker(L.latLng(renderConvLat, renderConvLng), {
+                                icon: convIcon,
+                                zIndexOffset: 1100
+                            }).addTo(map);
+
+                            if (convPrice) {
+                                convMarker.bindTooltip(convPrice, {
+                                    permanent: true,
+                                    interactive: false,
+                                    direction: 'top',
+                                    offset: L.point(0, -30),
+                                    className: 'price-bubble-conv'
+                                }).openTooltip();
+                            }
+
+                            // Costruzione Popup esplicativo del Pin Arancione
+                            var nomeProfiloCap = profilo.charAt(0).toUpperCase() + profilo.slice(1);
+                            var unitaLabel = isEv ? (qta + ' kWh') : (qta + ' L');
+                            var kmStr = kmArancione.toFixed(1).replace('.', ',');
+                            var risparmioStr = risparmioNetto.toFixed(2).replace('.', ',');
+
+                            var popupHtml =
+                                '<div style="font-family: -apple-system, BlinkMacSystemFont, \'Segoe UI\', Roboto, sans-serif; min-width: 195px; line-height: 1.35;">' +
+                                    '<div style="background:#FFF3E0; color:#E65100; font-size:11px; font-weight:700; padding:3px 7px; border-radius:5px; display:inline-block; margin-bottom:5px;">' +
+                                        '⚡ PIÙ CONVENIENTE (' + nomeProfiloCap + ': ' + unitaLabel + ')' +
+                                    '</div>' +
+                                    '<div style="font-size:16px; font-weight:800; color:#FF9100; margin-bottom:6px;">' + convPrice + '</div>' +
+                                    '<div style="background:#F8F9FA; border-left:3px solid #FF9100; padding:5px 7px; border-radius:4px; font-size:12px; color:#222;">' +
+                                        '<div>🛣️ Percorso reale: <b>' + kmStr + ' km</b></div>' +
+                                        '<div>💰 Risparmio netto: <b style="color:#00A152;">+' + risparmioStr + ' €</b></div>' +
+                                        '<div style="font-size:10px; color:#666; margin-top:3px;">Costo totale A/R inferiore al Pin Verde</div>' +
+                                    '</div>' +
+                                '</div>';
+
+                            convMarker.bindPopup(popupHtml, {
+                                offset: L.point(0, -25),
+                                autoClose: false,
+                                closeOnClick: false
+                            });
+
+                            convMarker.on('popupopen', function() {
+                                var banner = document.getElementById('route-banner');
+                                if (banner) banner.style.display = 'none';
+                            });
+
+                            convMarker.on('popupclose', function() {
+                                var banner = document.getElementById('route-banner');
+                                if (banner) banner.style.display = 'block';
+                            });
+
+                            combinedBounds.extend(L.latLng(renderConvLat, renderConvLng));
+                            map.fitBounds(combinedBounds, (percorsoAttivo || isUserDest) ? { padding: L.point(35, 35) } : {});
+
+                            // Apri subito il popup quando il Pin Arancione viene disegnato
+                            setTimeout(function() {
+                                if (convMarker && map.hasLayer(convMarker)) {
+                                    convMarker.openPopup();
+                                }
+                            }, 200);
+
+                            convMarker.on('click', function(e) {
+                                L.DomEvent.stopPropagation(e);
+                                convMarker.setZIndexOffset(1300);
+                                destMarker.setZIndexOffset(1000);
+                                if (typeof redMarker !== 'undefined') redMarker.setZIndexOffset(950);
+
+                                convMarker.openPopup();
+                                inviaSelezioneAFlutter('conveniente', convLat, convLng);
+                                calcolaPercorso(convLat, convLng);
+
+                                setTimeout(function() {
+                                    if (convMarker && map.hasLayer(convMarker)) {
+                                        convMarker.openPopup();
+                                    }
+                                }, 400);
+                            });
+                        }
+                    })();
+                }
+                // 3. Pin Rosso grande (#D50000) - Occasione entro +200m dal bordo (< Pin Verde)
+                if (hasRed) {
+                    var redMarker = L.marker(L.latLng(redLat, redLng), {
+                        icon: redIcon,
+                        zIndexOffset: 1100
+                    }).addTo(map);
+
+                    if (redPrice) {
+                        redMarker.bindTooltip(redPrice, {
+                            permanent: true,
+                            direction: 'top',
+                            offset: L.point(0, -30),
+                            className: 'price-bubble-red'
+                        }).openTooltip();
+                    }
+                    combinedBounds.extend(L.latLng(redLat, redLng));
+
+                    redMarker.on('click', function() {
+                        redMarker.setZIndexOffset(1200);
+                        destMarker.setZIndexOffset(1000);
+                        if (typeof convMarker !== 'undefined') convMarker.setZIndexOffset(900);
+                        inviaSelezioneAFlutter('bordo', redLat, redLng);
+                        calcolaPercorso(redLat, redLng);
+                    });
+                }
+
+                if (percorsoAttivo || isUserDest) {
+                    map.fitBounds(combinedBounds, { padding: L.point(35, 35) });
+                } else {
+                    map.fitBounds(combinedBounds);
+                }
+
+                if (showRoute && (activeRouteLat !== 0 || activeRouteLng !== 0)) {
+                    calcolaPercorso(activeRouteLat, activeRouteLng);
+                }
             }
-        })();
-    }
- 
 
-    // 3. Pin Rosso grande (#D50000) - Occasione entro +200m dal bordo (< Pin Verde)
-    if (hasRed) {
-        var redMarker = L.marker(L.latLng(redLat, redLng), {
-            icon: redIcon,
-            zIndexOffset: 1100
-        }).addTo(map);
+            // Blocco autonomo per Destinazione Utente (Linguetta Scorrevole -> &userDest=1)
+            if (isUserDest && (activeRouteLat !== 0 || activeRouteLng !== 0)) {
+                var userArrivalIcon = L.divIcon({
+                    className: '',
+                    html: '<div style="background:#1A237E;color:#fff;border:2.5px solid #fff;border-radius:50%;width:30px;height:30px;display:flex;align-items:center;justify-content:center;font-size:15px;box-shadow:0 2px 8px rgba(0,0,0,0.45);">🏁</div>',
+                    iconSize: L.point(30, 30),
+                    iconAnchor: L.point(15, 15)
+                });
+                L.marker(L.latLng(activeRouteLat, activeRouteLng), {
+                    icon: userArrivalIcon,
+                    zIndexOffset: 1400
+                }).addTo(map).bindPopup('<b>🏁 Destinazione:</b> ' + destName);
 
-        if (redPrice) {
-            redMarker.bindTooltip(redPrice, {
-                permanent: true,
-                direction: 'top',
-                offset: L.point(0, -30),
-                className: 'price-bubble-red'
-            }).openTooltip();
-        }
-        combinedBounds.extend(L.latLng(redLat, redLng));
+                var tripPayload = {
+                    locations: [
+                        { lat: lat, lon: lng },
+                        { lat: activeRouteLat, lon: activeRouteLng }
+                    ],
+                    costing: "auto",
+                    directions_options: { units: "kilometers" }
+                };
+                fetch("https://openstreetmap.de" + encodeURIComponent(JSON.stringify(tripPayload)))
+                    .then(function(res) { return res.json(); })
+                    .then(function(data) {
+                        if (data.trip && data.trip.legs && data.trip.legs.length > 0) {
+                            var routeCoords = decodePolyline6(data.trip.legs[0].shape);
+                            var userTripLine = L.polyline(routeCoords, {
+                                color: routeColor,
+                                weight: 6,
+                                opacity: 0.85
+                            }).addTo(map);
 
-        redMarker.on('click', function() {
-            redMarker.setZIndexOffset(1200);
-            destMarker.setZIndexOffset(1000);
-            if (typeof convMarker !== 'undefined') convMarker.setZIndexOffset(900);
-            inviaSelezioneAFlutter('bordo', redLat, redLng);
-            calcolaPercorso(redLat, redLng);
-        });
-    }
+                            var km = data.trip.summary.length.toFixed(1).replace('.', ',');
+                            var min = Math.max(1, Math.round(data.trip.summary.time / 60));
+                            var banner = document.getElementById('route-banner');
+                            banner.innerHTML = '🏁 ' + destName + ' &nbsp;•&nbsp; ' + km + ' km &nbsp;•&nbsp; ' + min + ' min';
+                            banner.style.display = 'block';
 
-        if (percorsoAttivo) {
-        map.fitBounds(combinedBounds, { padding: [35, 35] });
-    } else {
-        map.fitBounds(combinedBounds);
-    }
-
-    if (showRoute && (activeRouteLat !== 0 || activeRouteLng !== 0)) {
-        calcolaPercorso(activeRouteLat, activeRouteLng);
-    }
-
-}
-
+                            map.fitBounds(userTripLine.getBounds(), { padding: L.point(40, 40) });
+                        }
+                    })
+                    .catch(function(err) { console.error('Errore Valhalla destinazione utente:', err); });
+            }
         };
     </script>
 </body>
