@@ -655,6 +655,52 @@
                             banner.style.display = 'block';
 
                             map.fitBounds(userTripLine.getBounds(), { padding: L.point(40, 40) });
+// --- FILTRO STAZIONI ENTRO 0,5 KM DALLA POLILINEA ---
+                        function distPuntoSegmentoKm(pLat, pLng, aLat, aLng, bLat, bLng) {
+                            var cosLat = Math.cos((pLat * Math.PI) / 180);
+                            var px = pLng * 111.32 * cosLat, py = pLat * 110.574;
+                            var ax = aLng * 111.32 * cosLat, ay = aLat * 110.574;
+                            var bx = bLng * 111.32 * cosLat, by = bLat * 110.574;
+
+                            var dx = bx - ax, dy = by - ay;
+                            var lenSq = dx * dx + dy * dy;
+                            var t = lenSq === 0 ? 0 : ((px - ax) * dx + (py - ay) * dy) / lenSq;
+                            t = Math.max(0, Math.min(1, t));
+
+                            var projX = ax + t * dx;
+                            var projY = ay + t * dy;
+                            return Math.sqrt((px - projX) * (px - projX) + (py - projY) * (py - projY));
+                        }
+
+                        function distMinimaPolilineaKm(sLat, sLng, coords) {
+                            var minD = Infinity;
+                            for (var i = 0; i < coords.length - 1; i++) {
+                                var d = distPuntoSegmentoKm(
+                                    sLat, sLng,
+                                    coords[i][0], coords[i][1],
+                                    coords[i + 1][0], coords[i + 1][1]
+                                );
+                                if (d < minD) minD = d;
+                            }
+                            return minD;
+                        }
+
+                        var SOGLIA_KM = 0.5; // 500 metri dal percorso
+                        map.eachLayer(function(layer) {
+                            if (layer instanceof L.Marker) {
+                                var mPos = layer.getLatLng();
+                                var isPartenza = Math.abs(mPos.lat - lat) < 0.0001 && Math.abs(mPos.lng - lng) < 0.0001;
+                                var isArrivo = Math.abs(mPos.lat - activeRouteLat) < 0.0001 && Math.abs(mPos.lng - activeRouteLng) < 0.0001;
+                                if (!isPartenza && !isArrivo) {
+                                    var distStrada = distMinimaPolilineaKm(mPos.lat, mPos.lng, routeCoords);
+                                    if (distStrada > SOGLIA_KM) {
+                                        map.removeLayer(layer);
+                                    }
+                                }
+                            }
+                        });
+                    }
+                           
                         }
                     })
                     .catch(function(err) { console.error('Errore Valhalla destinazione utente:', err); });
