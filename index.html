@@ -394,12 +394,11 @@
                 if (searchCircle) map.fitBounds(searchCircle.getBounds());
             } else if (!hasDest && percorsoAttivo) {
                 if (tripLine) map.fitBounds(tripLine.getBounds(), { padding: [35, 35] });
-            } else {
-                var combinedBounds = (percorsoAttivo || isUserDest)
+            } else if (!isUserDest) {
+                var combinedBounds = percorsoAttivo
                     ? (tripLine ? tripLine.getBounds().extend(L.latLng(destLat, destLng)) : L.latLngBounds([L.latLng(lat, lng), L.latLng(destLat, destLng)]))
                     : searchCircle.getBounds().extend(L.latLng(destLat, destLng));
-
-                // 1. Pin Verde grande (#00C853) - Più economico dentro R
+    // 1. Pin Verde grande (#00C853)
                 var destMarker = L.marker(L.latLng(destLat, destLng), {
                     icon: destIcon,
                     zIndexOffset: 1000
@@ -425,7 +424,7 @@
                     calcolaPercorso(destLat, destLng);
                 });
 
-                // 2. Pin Arancione grande (#FF9100) - Verifica percorso reale su strada + Popup
+                // 2. Pin Arancione grande (#FF9100)
                 var convMarker;
                 if (hasConv) {
                     (async function verificaEDisegnaPinArancione() {
@@ -435,14 +434,12 @@
                         var profilo = (currentParams.get('profilo') || 'Standard').toLowerCase();
                         var isEv = (currentParams.get('type') === 'ev');
 
-                        // Quantità aggiornate (Rabbocco = 10 L / 10 kWh)
                         var qta = isEv ? 35.0 : 30.0;
                         if (profilo === 'rabbocco') qta = 10.0;
                         else if (profilo === 'pieno') qta = isEv ? 60.0 : 50.0;
 
                         var kmPerUnita = isEv ? 5.55 : 15.0;
 
-                        // Estrae il numero dal prezzo (es. "1,859 €" -> 1.859)
                         function parsePrezzo(str) {
                             if (!str) return 0;
                             return parseFloat(str.replace('€', '').replace(',', '.').trim()) || 0;
@@ -451,7 +448,6 @@
                         var prezzoVerde = parsePrezzo(destPrice);
                         var prezzoArancione = parsePrezzo(convPrice);
 
-                        // Helper per ottenere i km reali su strada con Valhalla (fallback Haversine * 1.3)
                         async function getKmStradali(latA, lngA, latB, lngB) {
                             try {
                                 var payload = {
@@ -459,7 +455,7 @@
                                     costing: "auto",
                                     directions_options: { units: "kilometers" }
                                 };
-                                var res = await fetch("https://valhalla1.openstreetmap.de/route?json=" + encodeURIComponent(JSON.stringify(payload)));
+                                var res = await fetch("https://openstreetmap.de" + encodeURIComponent(JSON.stringify(payload)));
                                 if (res.ok) {
                                     var data = await res.json();
                                     if (data.trip && data.trip.summary) {
@@ -469,7 +465,6 @@
                             } catch (e) {
                                 console.warn("Fallback distanza stradale:", e);
                             }
-                            // Fallback matematico se Valhalla non risponde
                             var R = 6371.0;
                             var dLat = (latB - latA) * Math.PI / 180;
                             var dLon = (lngB - lngA) * Math.PI / 180;
@@ -478,8 +473,7 @@
                                     Math.sin(dLon / 2) * Math.sin(dLon / 2);
                             return (R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))) * 1.3;
                         }
-                        // Calcola in parallelo i percorsi reali verso Pin Verde e Pin Arancione
-                        var percorsi = await Promise.all([
+                                                var percorsi = await Promise.all([
                             getKmStradali(cLat, cLng, destLat, destLng),
                             getKmStradali(cLat, cLng, convLat, convLng)
                         ]);
@@ -491,9 +485,7 @@
                         var costoRealeArancione = prezzoArancione * (qta + (2 * kmArancione) / kmPerUnita);
                         var risparmioNetto = costoRealeVerde - costoRealeArancione;
 
-                        // Accende il Pin Arancione SOLO se conviene realmente anche su strada (entro 2.0 km stradali)
                         if (prezzoVerde > 0 && prezzoArancione > 0 && risparmioNetto > 0.01 && kmArancione <= 2.0) {
-                            // Evita sovrapposizione esatta se i due pin sono a meno di ~15 metri
                             var renderConvLat = convLat;
                             var renderConvLng = convLng;
                             if (Math.abs(destLat - convLat) < 0.00015 && Math.abs(destLng - convLng) < 0.00015) {
@@ -515,7 +507,6 @@
                                 }).openTooltip();
                             }
 
-                            // Costruzione Popup esplicativo del Pin Arancione
                             var nomeProfiloCap = profilo.charAt(0).toUpperCase() + profilo.slice(1);
                             var unitaLabel = isEv ? (qta + ' kWh') : (qta + ' L');
                             var kmStr = kmArancione.toFixed(1).replace('.', ',');
@@ -551,9 +542,8 @@
                             });
 
                             combinedBounds.extend(L.latLng(renderConvLat, renderConvLng));
-                            map.fitBounds(combinedBounds, (percorsoAttivo || isUserDest) ? { padding: L.point(35, 35) } : {});
+                            map.fitBounds(combinedBounds, percorsoAttivo ? { padding: L.point(35, 35) } : {});
 
-                            // Apri subito il popup quando il Pin Arancione viene disegnato
                             setTimeout(function() {
                                 if (convMarker && map.hasLayer(convMarker)) {
                                     convMarker.openPopup();
@@ -579,7 +569,8 @@
                         }
                     })();
                 }
-                // 3. Pin Rosso grande (#D50000) - Occasione entro +200m dal bordo (< Pin Verde)
+
+                // 3. Pin Rosso grande (#D50000)
                 if (hasRed) {
                     var redMarker = L.marker(L.latLng(redLat, redLng), {
                         icon: redIcon,
@@ -605,7 +596,7 @@
                     });
                 }
 
-                if (percorsoAttivo || isUserDest) {
+                if (percorsoAttivo) {
                     map.fitBounds(combinedBounds, { padding: L.point(35, 35) });
                 } else {
                     map.fitBounds(combinedBounds);
@@ -615,8 +606,7 @@
                     calcolaPercorso(activeRouteLat, activeRouteLng);
                 }
             }
-
-            // Blocco autonomo per Destinazione Utente (Linguetta Scorrevole -> &userDest=1)
+            // Blocco autonomo per Destinazione Utente (Percorsi Alternativi + Solo Nuvolette Bianche)
             if (isUserDest && (activeRouteLat !== 0 || activeRouteLng !== 0)) {
                 var userArrivalIcon = L.divIcon({
                     className: '',
@@ -635,79 +625,128 @@
                         { lat: activeRouteLat, lon: activeRouteLng }
                     ],
                     costing: "auto",
+                    alternates: 2,
                     directions_options: { units: "kilometers" }
                 };
-                fetch("https://valhalla1.openstreetmap.de/route?json=" + encodeURIComponent(JSON.stringify(tripPayload)))
+
+                function distPuntoSegmentoKm(pLat, pLng, aLat, aLng, bLat, bLng) {
+                    var cosLat = Math.cos((pLat * Math.PI) / 180);
+                    var px = pLng * 111.32 * cosLat, py = pLat * 110.574;
+                    var ax = aLng * 111.32 * cosLat, ay = aLat * 110.574;
+                    var bx = bLng * 111.32 * cosLat, by = bLat * 110.574;
+                    var dx = bx - ax, dy = by - ay;
+                    var lenSq = dx * dx + dy * dy;
+                    var t = lenSq === 0 ? 0 : ((px - ax) * dx + (py - ay) * dy) / lenSq;
+                    t = Math.max(0, Math.min(1, t));
+                    var projX = ax + t * dx;
+                    var projY = ay + t * dy;
+                    return Math.sqrt((px - projX) * (px - projX) + (py - projY) * (py - projY));
+                }
+
+                function distMinimaPolilineaKm(sLat, sLng, coords) {
+                    var minD = Infinity;
+                    for (var i = 0; i < coords.length - 1; i++) {
+                        var aLat = Array.isArray(coords[i]) ? coords[i][0] : coords[i].lat;
+                        var aLng = Array.isArray(coords[i]) ? coords[i][1] : coords[i].lng;
+                        var bLat = Array.isArray(coords[i + 1]) ? coords[i + 1][0] : coords[i + 1].lat;
+                        var bLng = Array.isArray(coords[i + 1]) ? coords[i + 1][1] : coords[i + 1].lng;
+                        var d = distPuntoSegmentoKm(sLat, sLng, aLat, aLng, bLat, bLng);
+                        if (d < minD) minD = d;
+                    }
+                    return minD;
+                }
+
+                // Conserva tutti i marker delle nuvolette iniziali per poterli rifiltrare al cambio rotta
+                var allStationMarkers = [];
+                map.eachLayer(function(layer) {
+                    if (layer instanceof L.Marker) {
+                        var mPos = layer.getLatLng();
+                        var isPartenza = Math.abs(mPos.lat - lat) < 0.0001 && Math.abs(mPos.lng - lng) < 0.0001;
+                        var isArrivo = Math.abs(mPos.lat - activeRouteLat) < 0.0001 && Math.abs(mPos.lng - activeRouteLng) < 0.0001;
+                        if (!isPartenza && !isArrivo) {
+                            allStationMarkers.push(layer);
+                        }
+                    }
+                });
+
+                function filtraStazioniSuPercorso(routeCoords) {
+                    var SOGLIA_KM = 1.0;
+                    allStationMarkers.forEach(function(layer) {
+                        var mPos = layer.getLatLng();
+                        var distStrada = distMinimaPolilineaKm(mPos.lat, mPos.lng, routeCoords);
+                        if (distStrada <= SOGLIA_KM) {
+                            if (!map.hasLayer(layer)) layer.addTo(map);
+                        } else {
+                            if (map.hasLayer(layer)) map.removeLayer(layer);
+                        }
+                    });
+                }
+
+                fetch("https://openstreetmap.de" + encodeURIComponent(JSON.stringify(tripPayload)))
                     .then(function(res) { return res.json(); })
                     .then(function(data) {
                         if (data.trip && data.trip.legs && data.trip.legs.length > 0) {
-                            var routeCoords = decodePolyline6(data.trip.legs[0].shape);
-                            var userTripLine = L.polyline(routeCoords, {
-                                color: routeColor,
-                                weight: 6,
-                                opacity: 0.85
-                            }).addTo(map);
-
-                            var km = data.trip.summary.length.toFixed(1).replace('.', ',');
-                            var min = Math.max(1, Math.round(data.trip.summary.time / 60));
-                            var banner = document.getElementById('route-banner');
-                            banner.innerHTML = '🏁 ' + destName + ' &nbsp;•&nbsp; ' + km + ' km &nbsp;•&nbsp; ' + min + ' min';
-                            banner.style.display = 'block';
-
-                            map.fitBounds(userTripLine.getBounds(), { padding: L.point(40, 40) });
-                        // --- FILTRO STAZIONI ENTRO 0,5 KM DALLA POLILINEA ---
-                        function distPuntoSegmentoKm(pLat, pLng, aLat, aLng, bLat, bLng) {
-                            var cosLat = Math.cos((pLat * Math.PI) / 180);
-                            var px = pLng * 111.32 * cosLat, py = pLat * 110.574;
-                            var ax = aLng * 111.32 * cosLat, ay = aLat * 110.574;
-                            var bx = bLng * 111.32 * cosLat, by = bLat * 110.574;
-
-                            var dx = bx - ax, dy = by - ay;
-                            var lenSq = dx * dx + dy * dy;
-                            var t = lenSq === 0 ? 0 : ((px - ax) * dx + (py - ay) * dy) / lenSq;
-                            t = Math.max(0, Math.min(1, t));
-
-                            var projX = ax + t * dx;
-                            var projY = ay + t * dy;
-                            return Math.sqrt((px - projX) * (px - projX) + (py - projY) * (py - projY));
-                        }
-
-                       function distMinimaPolilineaKm(sLat, sLng, coords) {
-                            var minD = Infinity;
-                            for (var i = 0; i < coords.length - 1; i++) {
-                                var aLat = Array.isArray(coords[i]) ? coords[i][0] : coords[i].lat;
-                                var aLng = Array.isArray(coords[i]) ? coords[i][1] : coords[i].lng;
-                                var bLat = Array.isArray(coords[i + 1]) ? coords[i + 1][0] : coords[i + 1].lat;
-                                var bLng = Array.isArray(coords[i + 1]) ? coords[i + 1][1] : coords[i + 1].lng;
-
-                                var d = distPuntoSegmentoKm(sLat, sLng, aLat, aLng, bLat, bLng);
-                                if (d < minD) minD = d;
+                            var routesList = [data.trip];
+                            if (data.alternates && Array.isArray(data.alternates)) {
+                                data.alternates.forEach(function(alt) {
+                                    if (alt.trip) routesList.push(alt.trip);
+                                });
                             }
-                            return minD;
-                        }
 
-                        var SOGLIA_KM = 1.0; // 1000 metri dal percorso
-                        map.eachLayer(function(layer) {
-                            if (layer instanceof L.Marker) {
-                                var mPos = layer.getLatLng();
-                                var isPartenza = Math.abs(mPos.lat - lat) < 0.0001 && Math.abs(mPos.lng - lng) < 0.0001;
-                                var isArrivo = Math.abs(mPos.lat - activeRouteLat) < 0.0001 && Math.abs(mPos.lng - activeRouteLng) < 0.0001;
-                                if (!isPartenza && !isArrivo) {
-                                    var distStrada = distMinimaPolilineaKm(mPos.lat, mPos.lng, routeCoords);
-                                    if (distStrada > SOGLIA_KM) {
-                                        map.removeLayer(layer);
+                            var routeLayers = [];
+                            var allRoutesBounds = L.latLngBounds();
+
+                            function selezionaRotta(selectedIdx) {
+                                routeLayers.forEach(function(item, idx) {
+                                    var isSelected = (idx === selectedIdx);
+                                    item.polyline.setStyle({
+                                        color: isSelected ? routeColor : '#90A4AE',
+                                        weight: isSelected ? 6 : 5,
+                                        opacity: isSelected ? 0.9 : 0.65
+                                    });
+                                    if (isSelected) {
+                                        item.polyline.bringToFront();
+                                        var km = item.trip.summary.length.toFixed(1).replace('.', ',');
+                                        var min = Math.max(1, Math.round(item.trip.summary.time / 60));
+                                        var banner = document.getElementById('route-banner');
+                                        var altHint = routesList.length > 1 ? ' (Tocca linea grigia per cambiare)' : '';
+                                        banner.innerHTML = '🏁 ' + destName + ' &nbsp;•&nbsp; ' + km + ' km &nbsp;•&nbsp; ' + min + ' min' + altHint;
+                                        banner.style.display = 'block';
+                                        filtraStazioniSuPercorso(item.coords);
                                     }
-                                }
+                                });
                             }
-                        });
-                    }
-                })
-                .catch(function(err) { console.error('Errore Valhalla destinazione utente:', err); });
+
+                            routesList.forEach(function(tripObj, idx) {
+                                var coords = decodePolyline6(tripObj.legs[0].shape);
+                                var poly = L.polyline(coords, {
+                                    color: idx === 0 ? routeColor : '#90A4AE',
+                                    weight: idx === 0 ? 6 : 5,
+                                    opacity: idx === 0 ? 0.9 : 0.65
+                                }).addTo(map);
+
+                                allRoutesBounds.extend(poly.getBounds());
+                                routeLayers.push({ polyline: poly, trip: tripObj, coords: coords });
+
+                                poly.on('click', function() {
+                                    selezionaRotta(idx);
+                                });
+                            });
+
+                            selezionaRotta(0);
+                            map.fitBounds(allRoutesBounds, { padding: L.point(40, 40) });
+                        }
+                    })
+                    .catch(function(err) { console.error('Errore Valhalla destinazione utente:', err); });
             }
         };
     </script>
 </body>
 </html>
+
+
+               
+   
 
 
 
