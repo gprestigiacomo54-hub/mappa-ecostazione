@@ -599,7 +599,7 @@
 calcolaPercorso(activeRouteLat, activeRouteLng);
 }
 }
-            if (isUserDest && (activeRouteLat !== 0 || activeRouteLng !== 0)) {
+                        if (isUserDest && (activeRouteLat !== 0 || activeRouteLng !== 0)) {
                 var userArrivalIcon = L.divIcon({
                     className: '',
                     html: '<div style="background:#1A237E;color:#fff;border:2.5px solid #fff;border-radius:50%;width:30px;height:30px;display:flex;align-items:center;justify-content:center;font-size:15px;box-shadow:0 2px 8px rgba(0,0,0,0.45);">🏁</div>',
@@ -638,17 +638,19 @@ calcolaPercorso(activeRouteLat, activeRouteLng);
                 function distMinimaPolilineaKm(sLat, sLng, coords) {
                     var minD = Infinity;
                     for (var i = 0; i < coords.length - 1; i++) {
-                        var aLat = Array.isArray(coords[i]) ? coords[i][0] : coords[i].lat;
-                        var aLng = Array.isArray(coords[i]) ? coords[i][1] : coords[i].lng;
-                        var bLat = Array.isArray(coords[i + 1]) ? coords[i + 1][0] : coords[i + 1].lat;
-                        var bLng = Array.isArray(coords[i + 1]) ? coords[i + 1][1] : coords[i + 1].lng;
+                        var p1 = coords[i];
+                        var p2 = coords[i + 1];
+                        var aLat = Array.isArray(p1) ? p1[0] : p1.lat;
+                        var aLng = Array.isArray(p1) ? p1[1] : p1.lng;
+                        var bLat = Array.isArray(p2) ? p2[0] : p2.lat;
+                        var bLng = Array.isArray(p2) ? p2[1] : p2.lng;
                         var d = distPuntoSegmentoKm(sLat, sLng, aLat, aLng, bLat, bLng);
                         if (d < minD) minD = d;
                     }
                     return minD;
                 }
 
-                var allStationMarkers = [];
+                var allStationMarkers = new Array();
                 map.eachLayer(function(layer) {
                     if (layer instanceof L.Marker) {
                         var mPos = layer.getLatLng();
@@ -672,19 +674,18 @@ calcolaPercorso(activeRouteLat, activeRouteLng);
                         }
                     });
                 }
-
-                                fetch("https://valhalla1." + "openstreetmap.de/route?json=" + encodeURIComponent(JSON.stringify(tripPayload)))
+                fetch("https://valhalla1." + "openstreetmap.de/route?json=" + encodeURIComponent(JSON.stringify(tripPayload)))
                     .then(function(res) { return res.json(); })
                     .then(function(data) {
                         if (data.trip && data.trip.legs && data.trip.legs.length > 0) {
-                            var routesList = [data.trip];
+                            var routesList = new Array(data.trip);
                             if (data.alternates && Array.isArray(data.alternates)) {
                                 data.alternates.forEach(function(alt) {
                                     if (alt.trip) routesList.push(alt.trip);
                                 });
                             }
 
-                            var routeLayers = [];
+                            var routeLayers = new Array();
                             var allRoutesBounds = L.latLngBounds();
                             var routePopup = L.popup({
                                 closeButton: true,
@@ -723,8 +724,10 @@ calcolaPercorso(activeRouteLat, activeRouteLng);
                                     }
                                 });
                             }
+
                             routesList.forEach(function(tripObj, idx) {
-                                var coords = decodePolyline6(tripObj.legs[0].shape);
+                                var firstLeg = tripObj.legs.at(0);
+                                var coords = decodePolyline6(firstLeg.shape);
                                 var poly = L.polyline(coords, {
                                     color: idx === 0 ? routeColor : '#455A64',
                                     weight: idx === 0 ? 7 : 6,
@@ -743,27 +746,6 @@ calcolaPercorso(activeRouteLat, activeRouteLng);
 
                                 hitArea.on('click', function(e) {
                                     L.DomEvent.stopPropagation(e);
-                                    selezionaRotta(idx);
-                                });
-                            });
-
-                            selezionaRotta(0);
-                            map.fitBounds(allRoutesBounds, { padding: L.point(40, 40) });
-                        }
-                    })
-                    .catch(function(err) { console.error('Errore Valhalla destinazione utente:', err); });
-                            routesList.forEach(function(tripObj, idx) {
-                                var coords = decodePolyline6(tripObj.legs[0].shape);
-                                var poly = L.polyline(coords, {
-                                    color: idx === 0 ? routeColor : '#90A4AE',
-                                    weight: idx === 0 ? 6 : 5,
-                                    opacity: idx === 0 ? 0.9 : 0.65
-                                }).addTo(map);
-
-                                allRoutesBounds.extend(poly.getBounds());
-                                routeLayers.push({ polyline: poly, trip: tripObj, coords: coords });
-
-                                poly.on('click', function() {
                                     selezionaRotta(idx);
                                 });
                             });
