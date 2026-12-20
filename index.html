@@ -455,7 +455,7 @@
                                     costing: "auto",
                                     directions_options: { units: "kilometers" }
                                 };
-                                var res = await fetch("https://openstreetmap.de" + encodeURIComponent(JSON.stringify(payload)));
+                                var res = await fetch("https://valhalla1.openstreetmap.de/route?json=" + encodeURIComponent(JSON.stringify(payload)));
                                 if (res.ok) {
                                     var data = await res.json();
                                     if (data.trip && data.trip.summary) {
@@ -682,7 +682,7 @@
                     });
                 }
 
-                fetch("https://openstreetmap.de" + encodeURIComponent(JSON.stringify(tripPayload)))
+                fetch("https://"https://valhalla1.openstreetmap.de/route?json=" + encodeURIComponent(JSON.stringify(tripPayload)))
                     .then(function(res) { return res.json(); })
                     .then(function(data) {
                         if (data.trip && data.trip.legs && data.trip.legs.length > 0) {
