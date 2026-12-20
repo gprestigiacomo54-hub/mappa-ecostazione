@@ -272,7 +272,7 @@
                 return coordinates;
             }
 
-            function calcolaPercorso(targetLat, targetLng) {
+                        function calcolaPercorso(targetLat, targetLng) {
                 if (!showRoute) return;
                 if (activeRouteLine) {
                     map.removeLayer(activeRouteLine);
@@ -288,8 +288,7 @@
                     directions_options: { units: "kilometers" }
                 };
 
-                var valhallaUrl = "https://valhalla1.openstreetmap.de/route?json=" + encodeURIComponent(JSON.stringify(valhallaPayload));
-
+                var valhallaUrl = "https://openstreetmap.de" + encodeURIComponent(JSON.stringify(valhallaPayload));
 
                 fetch(valhallaUrl)
                     .then(function(res) { return res.json(); })
@@ -318,6 +317,7 @@
                         console.error('Errore Valhalla:', err);
                     });
             }
+
             if (stationsParam.length > 0) {
                 var items = stationsParam.split('|');
                 items.forEach(function(item) {
@@ -325,15 +325,11 @@
                     if (parts.length >= 2) {
                         var sLat = parseFloat(parts[0]);
                         var sLng = parseFloat(parts[1]);
-                        var sPrice = parts.length >= 4 ? (parts[2].trim() + ',' + parts[3].trim()) : (parts.length === 3 ? parts[2].trim() : '');
+                        var sPrice = parts.length >= 4 ? (parts[2].trim() + ',' + parts[3].trim()) : (parts[2].trim() || '');
 
                         var isSameAsDest = hasDest &&
                             Math.abs(sLat - destLat) < 0.00005 &&
                             Math.abs(sLng - destLng) < 0.00005;
-
-                        var isSameAsConv = hasConv &&
-                            Math.abs(sLat - convLat) < 0.00005 &&
-                            Math.abs(sLng - convLng) < 0.00005;
 
                         if (!isNaN(sLat) && !isNaN(sLng) && !isSameAsDest) {
                             var pillHtml = sPrice.length > 0
@@ -360,7 +356,6 @@
                     }
                 });
             }
-
             var tripLine = null;
             if (percorsoAttivo && tripPointsParam.length > 0) {
                 var tripLatLngs = tripPointsParam.split('|').map(function(pair) {
@@ -398,7 +393,7 @@
                 var combinedBounds = percorsoAttivo
                     ? (tripLine ? tripLine.getBounds().extend(L.latLng(destLat, destLng)) : L.latLngBounds([L.latLng(lat, lng), L.latLng(destLat, destLng)]))
                     : searchCircle.getBounds().extend(L.latLng(destLat, destLng));
-    // 1. Pin Verde grande (#00C853)
+
                 var destMarker = L.marker(L.latLng(destLat, destLng), {
                     icon: destIcon,
                     zIndexOffset: 1000
@@ -423,8 +418,6 @@
                     inviaSelezioneAFlutter('economica', destLat, destLng);
                     calcolaPercorso(destLat, destLng);
                 });
-
-                // 2. Pin Arancione grande (#FF9100)
                 var convMarker;
                 if (hasConv) {
                     (async function verificaEDisegnaPinArancione() {
@@ -455,7 +448,7 @@
                                     costing: "auto",
                                     directions_options: { units: "kilometers" }
                                 };
-                                var res = await fetch("https://valhalla1.openstreetmap.de/route?json=" + encodeURIComponent(JSON.stringify(payload)));
+                                var res = await fetch("https://openstreetmap.de" + encodeURIComponent(JSON.stringify(payload)));
                                 if (res.ok) {
                                     var data = await res.json();
                                     if (data.trip && data.trip.summary) {
@@ -473,7 +466,8 @@
                                     Math.sin(dLon / 2) * Math.sin(dLon / 2);
                             return (R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))) * 1.3;
                         }
-                                                var percorsi = await Promise.all([
+
+                        var percorsi = await Promise.all([
                             getKmStradali(cLat, cLng, destLat, destLng),
                             getKmStradali(cLat, cLng, convLat, convLng)
                         ]);
@@ -570,7 +564,6 @@
                     })();
                 }
 
-                // 3. Pin Rosso grande (#D50000)
                 if (hasRed) {
                     var redMarker = L.marker(L.latLng(redLat, redLng), {
                         icon: redIcon,
@@ -603,10 +596,9 @@
                 }
 
                 if (showRoute && (activeRouteLat !== 0 || activeRouteLng !== 0)) {
-                    calcolaPercorso(activeRouteLat, activeRouteLng);
-                }
-            }
-            // Blocco autonomo per Destinazione Utente (Percorsi Alternativi + Solo Nuvolette Bianche)
+calcolaPercorso(activeRouteLat, activeRouteLng);
+}
+}
             if (isUserDest && (activeRouteLat !== 0 || activeRouteLng !== 0)) {
                 var userArrivalIcon = L.divIcon({
                     className: '',
@@ -656,7 +648,6 @@
                     return minD;
                 }
 
-                // Conserva tutti i marker delle nuvolette iniziali per poterli rifiltrare al cambio rotta
                 var allStationMarkers = [];
                 map.eachLayer(function(layer) {
                     if (layer instanceof L.Marker) {
@@ -694,7 +685,7 @@
                             }
 
                             var routeLayers = [];
-                            var allRoutesBounds = L.latLngBounds();
+                            var allRoutesBounds = L.latLngBounds([]);
 
                             function selezionaRotta(selectedIdx) {
                                 routeLayers.forEach(function(item, idx) {
@@ -743,7 +734,6 @@
     </script>
 </body>
 </html>
-
 
                
    
