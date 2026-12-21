@@ -663,7 +663,7 @@ calcolaPercorso(activeRouteLat, activeRouteLng);
                 });
 
                 function filtraStazioniSuPercorso(routeCoords) {
-                    var SOGLIA_KM = 1.0;
+                    var SOGLIA_KM = 0.5;
                     allStationMarkers.forEach(function(layer) {
                         var mPos = layer.getLatLng();
                         var distStrada = distMinimaPolilineaKm(mPos.lat, mPos.lng, routeCoords);
